@@ -1,0 +1,17 @@
+[Unit]
+Description=TV Shuttle IPTV gateway
+After=network.target remote-fs.target nss-lookup.target
+
+[Service]
+WorkingDirectory=/usr/local/tv-shuttle
+LimitCORE=infinity
+LimitNOFILE=100000
+LimitNPROC=100000
+ExecStart=/usr/local/tv-shuttle/tv-shuttle -config=/usr/local/tv-shuttle/config.yaml
+Restart=always
+RestartSec=2
+PrivateTmp=true
+ExecReload=/bin/kill -SIGHUP $MAINPID
+
+[Install]
+WantedBy=multi-user.target

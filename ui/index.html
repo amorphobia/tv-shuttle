@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="license" href="https://www.gnu.org/licenses/gpl-3.0.html" title="GNU GPL v3 or later" referrerpolicy="no-referrer" />
+    <link rel="help" href="#/" title="登录后在仪表盘查看本版源码与许可" />
+    <title>管理后台</title>
+    <script>
+      // 首帧前应用界面风格（6 套配色）与深浅主题，避免加载瞬间闪默认色。
+      // 风格存储键与播放页共用；默认值/候选列表必须与 src/types/ui.ts、lib/appearance.ts 一致。
+      (() => {
+        const root = document.documentElement;
+        const names = ["ocean", "emerald", "sunset", "rose", "amber", "slate"];
+        let appearance = "emerald";
+        try {
+          const stored = localStorage.getItem("tv-shuttle-player-appearance");
+          if (stored && names.indexOf(stored) !== -1) appearance = stored;
+        } catch (error) {
+          console.warn("Failed to apply stored appearance early", error);
+        }
+        for (let i = 0; i < names.length; i++) {
+          root.classList.toggle("player-theme-" + names[i], appearance === names[i]);
+        }
+
+        try {
+          const mode = localStorage.getItem("tv-shuttle.theme");
+          // 老内核可能没有 matchMedia，缺失时按浅色处理
+          const prefersDark =
+            typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          // mode: "dark" 一定深色；"light" 一定浅色；"auto"/未设置 跟随系统
+          const dark = mode === "dark" || (mode !== "light" && prefersDark);
+          root.classList.toggle("dark", dark);
+          root.style.colorScheme = dark ? "dark" : "light";
+        } catch (error) {
+          console.warn("Failed to apply stored theme early", error);
+        }
+      })();
+    </script>
+    <script>
+      // 启动错误上屏：iOS 15 等无 devtools 设备白屏时，把首帧前的 JS 错误直接画在页面上，
+      // 截图即可回报；root 6s 仍未渲染时也给出提示（脚本未执行/资源被拦截/网络未通）。
+      (function () {
+        var shown = 0;
+        function show(msg) {
+          shown++;
+          try {
+            var el = document.createElement("div");
+            el.setAttribute(
+              "style",
+              "position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#7f1d1d;color:#fff;" +
+                "font:11px/1.5 monospace;padding:8px 10px;word-break:break-all;max-height:50vh;overflow:auto;white-space:pre-wrap;",
+            );
+            el.textContent = "[启动错误] " + msg;
+            (document.body || document.documentElement).appendChild(el);
+          } catch (e) {
+            /* ignore */
+          }
+        }
+        window.addEventListener(
+          "error",
+          function (e) {
+            // 资源加载失败（script/link 404 或被拦截）没有 message，单独上报：
+            // 这是「标题正常、页面全白」最常见的原因（旧 HTML 引用了已删除的 hash 资源）
+            if (e && e.target && e.target.tagName && !e.message) {
+              var t = e.target;
+              if (t.tagName === "SCRIPT" || t.tagName === "LINK") {
+                show("资源加载失败: " + (t.src || t.href || "(未知)"));
+              }
+              return;
+            }
+            var m = e && e.message ? e.message + " @" + (e.filename || "") + ":" + (e.lineno || 0) : String(e);
+            show(m);
+          },
+          true,
+        );
+        window.addEventListener("unhandledrejection", function (e) {
+          var r = e && (e.reason || e.detail);
+          show("Promise 拒绝: " + (r && r.stack ? String(r.stack).slice(0, 500) : String(r)));
+        });
+        setTimeout(function () {
+          var root = document.getElementById("root");
+          if (root && root.childElementCount === 0 && shown === 0) {
+            show("页面 6s 未渲染且无 JS 错误：脚本可能未执行或资源未加载。UA=" + navigator.userAgent.slice(0, 140));
+          }
+        }, 6000);
+      })();
+    </script>
+    <link href="/src/styles/index.css" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+
+</html>

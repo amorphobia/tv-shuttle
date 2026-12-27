@@ -1,0 +1,156 @@
+server:
+  #监听端口
+  port: 8888
+  # 证书路径
+  certfile: ""
+  # 密钥路径
+  keyfile: ""
+  # SSL 协议版本 (空为默认 TLSv1.2~1.3)
+  ssl_protocols: "TLSv1.2 TLSv1.3"
+  # SSL 加密套件 (空为默认安全套件)
+  ssl_ciphers: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256:TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384:TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384:TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305:TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"
+  # SSL ECDH 曲线 (支持 ML-KEM)
+  ssl_ecdh_curve: "X25519MLKEM768:X25519:P-384:P-256"
+
+  # 组播监听地址见下方 multicast 段
+
+# 组播配置（RTP/UDP 转发与 FCC 快速换台，详见 doc/MULTICAST.md）
+multicast:
+  multicast_ifaces: [] # 组播监听网卡，留空表示默认接口 [ "eth0", "eth1" ]
+  mcast_rejoin_interval: 0s # 组播重加入间隔（0=禁用；IGMP 侦听网络建议 30-120s）
+  # fcc_type: telecom       # FCC 快速换台类型: telecom / huawei（留空不启用）
+  # fcc_cache_size: 16384   # FCC 缓存 TS 包数（默认 16384，约 3MB）
+  # fcc_listen_port_min: 40000  # FCC 监听端口范围
+  # fcc_listen_port_max: 40100
+  # upstream_interface: ""      # 默认上游接口
+  # upstream_interface_fcc: ""  # FCC 专用上游接口
+
+# 配置文件编辑接口
+web:
+    enabled: true
+    # 仅当口令仍是 admin/空时启动才会初始化（口令换随机值，用户名/路径仅在自身是默认值时随机化），
+    # 新凭据记录到 <配置目录>/web-initial-password.txt（0600）
+    username: admin
+    password: admin
+    path: /web/ # 自定义路径
+    
+# PHP 模块（纯 Go phpgo runtime，单一静态二进制，无 CGO / 无 PHP 解释器）
+# 启用后 Go HTTP Server 可通过 path 路径解释执行 PHP 脚本
+# 支持平台: Windows / Linux / macOS / Android / 无需 PHP-FPM / 运行时无 .so/.dll
+# PHP 脚本从磁盘 docroot 目录读取（默认相对路径 www，相对配置文件所在目录），不打包进二进制
+php:
+  enabled: false          # 是否启用 PHP 模块（独立模块，可单独开关）
+  path: /php/             # 访问路径前缀
+  docroot: www            # PHP 脚本根目录（从磁盘读取，相对配置文件所在目录）
+  # allowed_roots:        # 额外目录（多目录）：代码管理器可直接浏览；docroot 内指向这些目录的软链接可被 PHP 服务
+  #   - tvbox             # 相对配置文件所在目录，也可写绝对路径（如 /data/tvbox）
+  #   - /data/backup
+  index:                  # 目录索引文件列表
+    - index.php
+    - index.html
+  worker_mode: false      # 是否启用 Worker 常驻模式
+  workers: 4              # Worker 进程数（worker_mode 为 true 时生效）
+
+# H5 播放器（电视直播：订阅源 = 允许拉取的白名单 + 受控拉流，源不外露）
+# player:
+#   enabled: true
+#   # 订阅源，任选一种写法：
+#   #   远程 HTTP(S)：  "https://<your-domain>/sub.m3u"   （也可指向本机 php 模块路径，如 http://<host>/php/sub.php?id=x）
+#   #   本地绝对路径：  "/www/channels.txt"
+#   #   file:// 路径：  "file:///www/channels.txt"
+#   #   php:// 相对 docroot： "php://channels.txt"   （相对 php.docroot）
+#   #   目录（合并加载）："/www/tv/"、"file:///www/tv/"、"php://tv/"   —— 递归收集其中
+#   #     .txt/.m3u/.m3u8（跳过隐藏文件），按路径名排序逐文件解析后合并，同 URL 自动去重
+#   subscription: "php://channels.txt"
+#   epg: "https://epg.<your-domain>/?ch={name}&date={date}"  # 逗号TXT 订阅的 EPG 模板（{name}=频道名 {date}=日期，按 YYYY-MM-DD 填充）；也可填固定 XMLTV URL（如 xxx.xml.gz，整份节目单按频道名匹配，gzip 自动识别）
+#   logo: "https://logo.<your-domain>/{name}.png"             # 台标模板（M3U/txt 无 tvg-logo 时兜底）
+#   logo_dir: "/opt/TVLogo"                                     # 本地台标目录（<频道名>.png，经 /player/logo/ 服务，优先于模板）
+#   update_interval: 2h      # 订阅定时刷新间隔；整份 XMLTV EPG（epg 填固定 xml/xml.gz URL）刷新与订阅共用同一时钟，每周期随订阅一起重拉
+#   # 默认 User-Agent（请求上游 m3u8/分片用；频道在 txt 里带 ua=xxx 则优先生效，缺省用内置浏览器 UA）
+#   # 部分源限制浏览器 UA（如百视通需要 okhttp/3.8.1），此时填这里即可全频道生效：
+#   ua: "okhttp/3.8.1"
+#   # 安卓设备启动是否进入播放页（纯标记位：安卓客户端 App 读取后自行控制启动行为，本服务不做任何控制）
+#   android_autoplay: false
+
+# 仓库同步（将仓库内容单向同步到本地 docroot 下 local_path；支持多仓库，每个条目独立同步，详见 doc/SYNC.md）
+# sync:
+#   - name: tvbox               # 标识（用于日志，可空）
+#     enabled: false            # 是否启用
+#     type: github              # github | gitlab | gitee
+#     host: ""                  # 自建实例地址（自建 GitLab https://git.内网 或 Gitee https://gitee.com），留空 = 平台默认
+#     repo: owner/repo          # 仓库标识（GitLab 可为 group/project）
+#     branch: main              # 同步分支
+#     token: ""                 # PAT（GitHub: ghp_xxx；GitLab: glpat_xxx；Gitee: 私人令牌），公开仓库可留空
+#     interval: 60s             # 轮询间隔（最小 10s）
+#     repo_path: .              # 仓库内源子目录（"." = 仓库根）
+#     local_path: tvbox         # 本地目标：以 php docroot 为锚点；"." = docroot 根，"tvbox" = docroot/tvbox
+#     only_php: false           # 是否只同步 .php/.phtml/.php3/.php4/.inc（tvbox 混合内容默认 false 全量）
+#     backup: true              # 覆盖/删除前备份为 .bak.<时间戳>
+#     delete: false             # 远端已删除的文件，本地是否也删除（false 则保留）
+#     protect: []               # 本地保护清单（相对 local_path，支持目录前缀）：永不覆盖、永不删除（如设备私有 tv.txt）
+#     timeout: 15s              # 单次 API/下载请求超时
+
+# 日志输出配置
+log:
+  # 是否输出日志
+  enabled: true
+  # 日志输出文件地址 "" 表示标准输出，否则输出到指定文件 ./access.log
+  file: ""
+  # 日志大小M单位
+  maxsize: 10
+  # 压缩文件备份个数
+  maxbackups: 10
+  # 日志保留天数
+  maxage: 28
+  # 是否压缩
+  compress: true
+http:
+  timeout: 0s # 整个请求超时时间 (0 表示不限制)
+  connect_timeout: 10s # 建立连接的超时时间
+  keepalive: 10s # 长连接的保活时间
+  response_header_timeout: 10s # 接收响应头的超时时间
+  idle_conn_timeout: 5s # 空闲连接在连接池中的保留时间
+  tls_handshake_timeout: 10s # TLS 握手超时时间
+  expect_continue_timeout: 1s # Expect: 100-continue 的等待超时时间
+  max_idle_conns: 100 # 最大空闲连接数（全局）
+  max_idle_conns_per_host: 4 # 每个主机最大空闲连接数
+  max_conns_per_host: 8 # 每个主机最大连接数（总数，含空闲和活跃）
+  disable_keepalives: false # 是否禁用长连接复用 (false 表示启用 KeepAlive)
+# 10 万并发参考
+#  http:
+#   timeout: 0s                       # 整体请求超时，不限制（由上层逻辑控制超时）
+#   connect_timeout: 3s               # 建立连接的超时时间（越短越好，失败快速切换）
+#   keepalive: 30s                    # 长连接保活时间，保证高并发时连接复用
+#   response_header_timeout: 5s       # 响应头超时，避免服务端卡死
+#   idle_conn_timeout: 90s            # 空闲连接保留时间，过短会频繁建连，过长会浪费 FD
+#   tls_handshake_timeout: 5s         # TLS 握手超时，CDN/直播源一般很快
+#   expect_continue_timeout: 1s       # 基本不用，保持默认
+
+#   max_idle_conns: 200000            # 全局最大空闲连接数（10 万并发需要翻倍冗余）
+#   max_idle_conns_per_host: 10000    # 单 host 的空闲连接上限，保证热点源站可复用
+#   max_conns_per_host: 20000         # 单 host 总连接数上限（活跃+空闲），防止热点源阻塞
+
+#   disable_keepalives: false         # 必须启用长连接，否则 10 万并发会把源站打爆
+
+# 配置文件重新加载时间(秒)
+
+# jx 视频解析接口配置 支持 某奇 某果 某讯 某尤 某咕
+jx:
+    path: "/jx" # jx 接口路径，可自定义，例如 /jx
+    default_id: "1" # 默认集数，如果请求未传 id，则使用此值
+    # 多个视频 API 组配置，可以配置不同的视频源
+    api_groups:
+        other_api:
+            endpoints:
+                - "http://23.224.101.30" # 主 API 地址
+                - "https://mozhuazy.com" # 备用 API 地址
+            timeout: 10s # 请求超时
+            query_template: "%s/api.php/provide/vod/?ac=detail&wd=%s" # 查询 URL 模板，%s 会被替换为 endpoint 和搜索关键词
+            primary: true # 是否主 API
+            weight: 2 # 权重，用于负载均衡
+            fallback: true # 是否可以作为备用 API
+            max_retries: 3 # 请求失败重试次数
+            filters:
+                exclude: "电影解说,完美世界剧场版" # 排除包含指定关键字的视频
+                
+reload: 5

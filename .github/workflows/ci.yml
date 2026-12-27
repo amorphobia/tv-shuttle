@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Rebuild audio decoder from verified FFmpeg
+        run: bash scripts/ci-wasm.sh
+
+      - name: Build and test frontend
+        run: |
+          make web-ui
+          npm --prefix ui run type-check
+          npm --prefix ui test
+
+      - name: Build and check native package
+        run: |
+          go build -mod=readonly ./...
+          bash scripts/build.sh linux-amd64
+          test "$(build/linux-amd64/tv-shuttle -version)" = "TV Shuttle 版本: $(cat config/version)"
+          python3 scripts/package.py linux-amd64 "$(cat config/version)"
+
+      - name: Test source archive assembly and verification
+        run: python3 -B scripts/source-package.py
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        run: |
+          go test -race -count=1 ./handler ./stream
+          go test -race -count=3 -timeout=180s -run '^TestReplayTCP' ./internal/rtspreplay ./server ./config/load
+
+      - name: Test all packages
+        run: go test -count=1 ./...

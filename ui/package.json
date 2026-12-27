@@ -1,0 +1,49 @@
+{
+  "name": "tv-shuttle-web-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node build-post.mjs",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@hookform/resolvers": "^7.0.8",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.462.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-hook-form": "^7.54.0",
+    "react-router-dom": "^7.18.7",
+    "zod": "^4.6.7",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-legacy": "^6.1.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.5.5",
+    "postcss": "^8.5.28",
+    "postcss-gap-properties": "^7.0.0",
+    "postcss-preset-env": "^11.5.2",
+    "tailwindcss": "^3.4.19",
+    "terser": "^5.51.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.4.5",
+    "vitest": "^5.1.1"
+  },
+  "overrides": {
+    "tailwindcss": {
+      "postcss-selector-parser": "^6.1.5"
+    },
+    "postcss-nested": {
+      "postcss-selector-parser": "^6.1.5"
+    }
+  }
+}

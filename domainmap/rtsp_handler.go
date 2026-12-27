@@ -1,0 +1,263 @@
+package domainmap
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+
+	// "strconv"
+	"strings"
+	"time"
+
+	"github.com/bluenviron/gortsplib/v5"
+	"github.com/bluenviron/gortsplib/v5/pkg/base"
+	"github.com/bluenviron/gortsplib/v5/pkg/description"
+	"github.com/bluenviron/gortsplib/v5/pkg/format"
+
+	// "github.com/pion/rtp"
+	"github.com/amorphobia/tv-shuttle/config"
+	"github.com/amorphobia/tv-shuttle/lb"
+	"github.com/amorphobia/tv-shuttle/logger"
+	"github.com/amorphobia/tv-shuttle/monitor"
+	"github.com/amorphobia/tv-shuttle/proxy"
+	"github.com/amorphobia/tv-shuttle/rules"
+	"github.com/amorphobia/tv-shuttle/stream"
+	tsync "github.com/amorphobia/tv-shuttle/utils/sync"
+	// "github.com/amorphobia/tv-shuttle/utils/worker"
+)
+
+func RtspToHTTPHandler(w http.ResponseWriter, r *http.Request, connID string) {
+	// 全局token验证
+	clientIP := monitor.GetClientIP(r)
+	// connID := clientIP + "_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	// tokenParamName := "my_token" // 默认参数名
+	// logger.LogPrintf(connID)
+	path := strings.TrimPrefix(r.URL.Path, "/rtsp/")
+	if path == "" {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+	// logger.LogPrintf("RTSP → HTTP request: %s", path)
+	parts := strings.SplitN(path, "/", 2)
+	hostPort := parts[0]
+	if !strings.Contains(hostPort, ":") {
+		hostPort = hostPort + ":554"
+	}
+	streamPath := ""
+	if len(parts) > 1 {
+		streamPath = "/" + parts[1]
+	}
+
+	// 构建RTSP URL
+	rtspURL := fmt.Sprintf("rtsp://%s%s", hostPort, streamPath)
+	rtspURL += "?" + r.URL.RawQuery
+	logger.LogPrintf("RTSP → HTTP request: %s", rtspURL)
+
+	parsedURL, err := url.Parse(rtspURL)
+	if err != nil {
+		http.Error(w, "URL parse error: "+err.Error(), 500)
+		return
+	}
+	monitor.ActiveClients.Register(connID, &monitor.ClientConnection{
+		IP:             clientIP,
+		URL:            rtspURL,
+		UserAgent:      r.UserAgent(),
+		ConnectionType: "RTSP",
+		ConnectedAt:    time.Now(),
+		LastActive:     time.Now(),
+	})
+	defer monitor.ActiveClients.Unregister(connID, "RTSP")
+
+	client := &gortsplib.Client{
+		Scheme:        parsedURL.Scheme,
+		Host:          parsedURL.Host,
+		AnyPortEnable: true,
+		Protocol: func() *gortsplib.Protocol {
+			t := gortsplib.ProtocolTCP
+			return &t
+		}(),
+		DisableRTCPSenderReports:   true,
+		ReadTimeout:                10 * time.Second,
+		WriteTimeout:               10 * time.Second,
+	}
+
+	// 代理组选择
+	hostname := parsedURL.Hostname()
+	originalHost := rules.ExtractOriginalDomain(hostPort)
+	if originalHost == "" {
+		originalHost = r.URL.Query().Get("original_host")
+	}
+
+	pg := rules.ChooseProxyGroup(hostname, originalHost)
+	if pg != nil {
+		selectedProxyChan := make(chan *config.ProxyConfig, 1)
+		var wg tsync.WaitGroup
+		wg.Go(func() {
+			selectedProxyChan <- lb.SelectProxy(r.Context(), pg, rtspURL, false)
+		})
+
+		proxyTimer := time.NewTimer(config.DefaultDialTimeout)
+		select {
+		case selectedProxy := <-selectedProxyChan:
+			proxyTimer.Stop() // 停止 timer 避免泄漏
+			if selectedProxy != nil {
+				proxyDialer, err := proxy.CreateProxyDialer(*selectedProxy)
+				if err == nil {
+					client.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+						return proxyDialer.DialContext(ctx, network, addr)
+					}
+					logger.LogPrintf("RTSP 通过代理 %s://%s:%d", selectedProxy.Type, selectedProxy.Server, selectedProxy.Port)
+				}
+			}
+		case <-proxyTimer.C:
+			logger.LogPrintf("选择代理超时，降级直连")
+		}
+	}
+
+	hub := stream.GetOrCreateHubs(rtspURL)
+
+	var (
+		videoMedia   *description.Media
+		videoFormat  *format.H264
+		mpegtsFormat *format.MPEGTS
+		audioMedia   *description.Media
+		audioFormat  *format.MPEG4Audio
+	)
+
+	// 使用 setupMu 同步初始化过程，避免多个请求同时初始化同一个 hub
+	hub.GetSetupLock()
+	existingClient := hub.GetRtspClient()
+	if existingClient != nil {
+		client = existingClient
+		storedVideoMedia, storedVideoFormat, storedAudioMedia, storedAudioFormat := hub.GetMediaInfo()
+		if storedVideoMedia != nil {
+			videoMedia = storedVideoMedia
+		}
+		if f, ok := storedVideoFormat.(*format.H264); ok {
+			videoFormat = f
+		} else if f, ok := storedVideoFormat.(*format.MPEGTS); ok {
+			mpegtsFormat = f
+		}
+		if storedAudioMedia != nil {
+			audioMedia = storedAudioMedia
+		}
+		if storedAudioFormat != nil {
+			audioFormat = storedAudioFormat
+		}
+		hub.ReleaseSetupLock()
+	} else {
+		// 确保在初始化发生错误时也能释放锁
+		setupDone := false
+		defer func() {
+			if !setupDone {
+				hub.ReleaseSetupLock()
+			}
+		}()
+
+		// 连接 RTSP 服务端
+		err = client.Start()
+		if err != nil {
+			hub.ClearMediaInfo()
+			http.Error(w, "RTSP connect error: "+err.Error(), 500)
+			return
+		}
+
+		// Ensure client is closed if setup fails
+		setupSuccess := false
+		defer func() {
+			if !setupSuccess {
+				client.Close()
+				hub.ClearMediaInfo()
+			}
+		}()
+
+		parsedURL, err := base.ParseURL(rtspURL)
+		if err != nil {
+			http.Error(w, "RTSP URL parse error: "+err.Error(), 500)
+			return
+		}
+
+		_, err = client.Options(parsedURL)
+		if err != nil {
+			http.Error(w, "RTSP OPTIONS error: "+err.Error(), 500)
+			return
+		}
+
+		desc, _, err := client.Describe(parsedURL)
+		if err != nil {
+			http.Error(w, "RTSP DESCRIBE error: "+err.Error(), 500)
+			return
+		}
+		for _, m := range desc.Medias {
+			for _, f := range m.Formats {
+				switch f2 := f.(type) {
+				case *format.H264:
+					if videoMedia == nil {
+						_, err = client.Setup(parsedURL, m, 0, 0)
+						if err == nil {
+							videoMedia = m
+							videoFormat = f2
+						}
+					}
+				case *format.MPEGTS:
+					if videoMedia == nil {
+						_, err = client.Setup(parsedURL, m, 0, 0)
+						if err == nil {
+							videoMedia = m
+							mpegtsFormat = f2
+						}
+					}
+				case *format.MPEG4Audio:
+					if audioMedia == nil {
+						_, err = client.Setup(parsedURL, m, 0, 0)
+						if err == nil {
+							audioMedia = m
+							audioFormat = f2
+						}
+					}
+				}
+			}
+		}
+
+		if videoMedia == nil || (videoFormat == nil && mpegtsFormat == nil) {
+			http.Error(w, "No supported video stream found", 500)
+			return
+		}
+
+		if mpegtsFormat != nil {
+			hub.SetMediaInfo(videoMedia, mpegtsFormat)
+		} else {
+			hub.SetMediaInfo(videoMedia, videoFormat)
+		}
+		if audioFormat != nil {
+			hub.SetAudioMediaInfo(audioMedia, audioFormat)
+		}
+		hub.SetRtspClient(client)
+		setupSuccess = true
+		setupDone = true
+		hub.ReleaseSetupLock()
+	}
+
+	ctx := r.Context()
+	updateActive := func() {
+		monitor.ActiveClients.UpdateLastActive(connID, time.Now())
+	}
+
+	if mpegtsFormat != nil && videoMedia != nil {
+		if err := stream.HandleMpegtsStream(ctx, w, client, videoMedia, mpegtsFormat, r, rtspURL, hub, updateActive); err != nil {
+			http.Error(w, "Stream error: "+err.Error(), 500)
+		}
+		return
+	}
+
+	if videoFormat != nil && videoMedia != nil {
+		if err := stream.HandleH264AacStream(ctx, w, client, videoMedia, videoFormat, audioMedia, audioFormat, r, rtspURL, hub, updateActive); err != nil {
+			http.Error(w, "Stream error: "+err.Error(), 500)
+		}
+		return
+	}
+
+	http.Error(w, "No supported stream format found", 500)
+}

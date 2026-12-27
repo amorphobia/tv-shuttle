@@ -1,0 +1,18 @@
+*.sh text eol=lf
+doc/tv-shuttle text eol=lf
+*.service text eol=lf
+Makefile text eol=lf
+config/version text eol=lf
+updater/platforms.txt text eol=lf
+*.wasm binary
+*.ico binary
+sources/SHA256SUMS text eol=lf
+LICENSES/*.txt text eol=lf
+ui/src/media-engine/wasm/*.c text eol=lf
+*.ac3 binary
+*.eac3 binary
+*.aac binary
+*.mp2 binary
+*.mp3 binary
+*.flv binary
+*.mpegts binary

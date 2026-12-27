@@ -1,0 +1,48 @@
+# TV Shuttle 第三方组件声明
+
+TV Shuttle 组合程序采用 [GPL-3.0-or-later](LICENSE)。继承的 MPL 源文件和其中的修改
+继续适用 [MPL-2.0](LICENSES/MPL-2.0.txt)。各组件的版权、专利声明及免责条款保留。
+适用范围见[文件许可与来源](LICENSING.md)。构建与源码获取方法见 [SOURCE.md](SOURCE.md)。
+
+## FFmpeg 与 WebAssembly
+
+播放器使用 [FFmpeg](https://ffmpeg.org/) 7.1.1 的 libavcodec 和 libavutil。
+版权归 FFmpeg 的作者与贡献者所有，具体署名和许可见所附源码中的各文件。
+本项目选择的 FFmpeg 库配置使用 [LGPL-2.1-or-later](LICENSES/LGPL-2.1-or-later.txt)。
+FFmpeg 的其他可选组件可能适用不同许可，参见 [FFmpeg 许可说明](https://ffmpeg.org/legal.html)。
+
+音频模块将这些静态库、TV Shuttle 的解码封装、WSOLA 代码和工具链运行库链接到
+`ui/src/media-engine/wasm/avcodec_audio.wasm`。浏览器加载该模块，Go 程序嵌入构建后的
+页面、脚本和 WASM。工具链运行库的版权与许可见 [LICENSES/WASM.txt](LICENSES/WASM.txt)。
+FFmpeg 源码获取及校验方法、库配置、重新链接和后处理说明位于
+`sources/`、`scripts/rebuild-wasm.sh` 和 `ui/src/media-engine/wasm/`。
+
+## 应用依赖
+
+- [Go 许可与声明](LICENSES/Go.txt) 收录 Go 运行库及标准库、平台依赖和间接模块的
+  版权、许可、专利及通知文件。清单根据 `updater/platforms.txt` 的目标对主程序做
+  `go list -deps` 后取并集，实际依赖随平台和构建条件变化。Darwin 的
+  [go-m1cpu v0.1.6](https://github.com/shoenig/go-m1cpu/tree/v0.1.6) 使用 MPL-2.0。
+- [前端许可与声明](LICENSES/UI.txt) 收录 npm 锁文件中的运行依赖以及生成浏览器代码的
+  部分构建工具，包括 React、React Router、React Hook Form、Zod、Zustand、
+  Lucide/Feather、Tailwind CSS、core-js、SystemJS、Babel 和 Vite 运行辅助代码。
+  清单也包括类型包及经构建裁剪后可能未进入具体页面的模块。
+- 容器最终层包含 Alpine Linux、ca-certificates、tzdata、Bash、Fail2Ban 及其依赖。
+  各版本以镜像内 `LICENSES/Alpine-apk.txt` 的包记录为准。Android 目标使用 NDK
+  外部链接，涉及的运行库取决于实际构建。
+
+## 上游项目记录
+
+TVGate 的第三方声明记载旧播放引擎源自 [stackia/rtp2httpd](https://github.com/stackia/rtp2httpd)
+及 [oskar456/rtp2httpd](https://github.com/oskar456/rtp2httpd)。在上游提交
+`7d69b1c790a74067ba68835b9cb36807321af758` 中，`ui/src/playback-engine/README.md`
+将该目录及后续改进列为 GPL-2.0，历史 minimp3 子目录另附 CC0 声明。TVGate 后来的说明
+记录了移除旧引擎目录和重写 UI 外壳的过程。以上为上游的历史说明，未独立复核全部重写结论。
+
+早期 `doc/TVGate` 脚本带有 **Copyright (C) 2006-2011 OpenWrt.org** 声明。
+[OpenWrt 的 COPYING](https://github.com/openwrt/openwrt/blob/main/COPYING)
+列出 GPL-2.0-only 及可能适用的其他许可。保留[GPL 第 2 版正文](LICENSES/GPL-2.0.txt)
+供核对这些历史记录。
+
+本源码快照不含原仓库的 Git 历史。当前的音频封装、测试素材和 OpenWrt 启动脚本
+见[本版来源清单](LICENSING.md)。历史项目的记录不改变本版各文件的许可。
