@@ -33,6 +33,7 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETVARIANT
 ARG VERSION=
+ARG REVISION=
 ARG TV_SHUTTLE_UPDATE_PUBKEY=
 ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
@@ -41,7 +42,7 @@ COPY . .
 COPY --from=ui /web/dist /app/web/dist
 RUN set -eu; \
     if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
-    version="${VERSION:-$(cat config/version)}"; \
+    version="$(sh scripts/version.sh)"; \
     GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -mod=readonly \
       -ldflags="-s -w -X github.com/amorphobia/tv-shuttle/config.Version=$version -X github.com/amorphobia/tv-shuttle/updater.updatePublicKeyHex=$TV_SHUTTLE_UPDATE_PUBKEY" \
       -o /app/tv-shuttle .

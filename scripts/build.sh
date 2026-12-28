@@ -5,10 +5,10 @@ cd "$(dirname "$0")/.."
 target=${1:?pass a target from make list}
 grep -Fxq -- "$target" updater/platforms.txt || { echo "Unknown platform" >&2; exit 1; }
 test -s web/dist/index.html && test -s web/dist/player.html || { echo "Run make web-ui first" >&2; exit 1; }
-export VERSION=${VERSION:-$(cat config/version)}
 if [[ $target == android-* ]]; then
   exec bash scripts/build-android.sh "${target#android-}" --web-built
 fi
+VERSION=$(sh scripts/version.sh)
 module=github.com/amorphobia/tv-shuttle
 export CGO_ENABLED=0 GOOS=${target%%-*} GOARCH=${target#*-}
 unset GOARM

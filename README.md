@@ -5,7 +5,7 @@
 
 TV Shuttle 是独立维护的家庭 IPTV 网关。它把 RTP 组播、RTSP 和 HTTP 直播转发为 HTTP 流，提供 H5 播放器、节目单、Web 管理和原生 RTSP/TCP 节目回看。网关还支持域名映射、代理组、推流、定时任务和内置的 Go 版 PHP 运行时。
 
-**当前为 `v0.1.0-dev` 开发版**。默认分支为 `master`。[发布页](https://github.com/amorphobia/tv-shuttle/releases)、GHCR 镜像和 Scoop 安装包均未首发。见[版本说明](doc/RELEASE-NOTES.md)和[许可与源码说明](LICENSING.md)。
+`master` 通过 CI 后会更新 [latest 开发版](https://github.com/amorphobia/tv-shuttle/releases/tag/latest)，版本号包含提交短哈希，例如 `v0.1.0-dev+c645734`。推送 `v0.1.0` 这样的版本标签会在[发布页](https://github.com/amorphobia/tv-shuttle/releases)创建独立版本。开发版和未签名的版本仅供手动安装。见[版本说明](doc/RELEASE-NOTES.md)、[签名与更新](doc/UPDATE-SECURITY.md)和[许可与源码说明](LICENSING.md)。
 
 ## 本地构建与启动
 

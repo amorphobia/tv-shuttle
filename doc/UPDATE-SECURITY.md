@@ -2,15 +2,15 @@
 
 ## 运行时
 
-版本列表来自 `https://api.github.com/repos/amorphobia/tv-shuttle/releases`。没有发布时显示空列表，网络或响应错误单独报告。列表及 ZIP 按[加速配置](GITHUB.md)尝试主地址、备用地址和直连。校验文件优先直连。任何失败都不会改用原项目。用户配置的通用仓库同步不受此限制。
+版本列表来自 `https://api.github.com/repos/amorphobia/tv-shuttle/releases`。列表跳过 `latest`、预发布版和草稿，没有正式版时显示空列表，网络或响应错误单独报告。列表及 ZIP 按[加速配置](GITHUB.md)尝试主地址、备用地址和直连。校验文件优先直连。任何失败都不会改用原项目。用户配置的通用仓库同步不受此限制。
 
 Windows、Android、无法识别的目标和未嵌入有效 Ed25519 公钥的构建只允许查询。启用更新时，程序先检查 ZIP 的 SHA-256、签名和内容。任何一项缺失或不符都会中止操作。验证通过后只提取根目录下的目标程序，再进行备份和重启。请保留单独的配置和程序备份。
 
-例如 `tv-shuttle-linux-amd64.zip` 的两个附属文件为 `tv-shuttle-linux-amd64.zip.dgst` 和 `tv-shuttle-linux-amd64.zip.sig`。前者含 `SHA2-256= <hex>`，后者为对最终 ZIP 的 32 字节 SHA-256 摘要所作的 Ed25519 签名，采用 Base64 编码。包内 `RELEASE` 记录以空格分隔的平台和版本，末尾为 LF。摘要不能替代签名。
+已签名版本中，`tv-shuttle-linux-amd64.zip` 的两个附属文件为 `tv-shuttle-linux-amd64.zip.dgst` 和 `tv-shuttle-linux-amd64.zip.sig`。前者含 `SHA2-256= <hex>`，后者为对最终 ZIP 的 32 字节 SHA-256 摘要所作的 Ed25519 签名，采用 Base64 编码。包内 `RELEASE` 记录以空格分隔的平台和版本，末尾为 LF。摘要不能替代签名。
 
 ## 手工安装
 
-仅从[本仓发布页](https://github.com/amorphobia/tv-shuttle/releases)获取指定版本。确认有独立可信来源提供的发布公钥后再安装。可以用 `bash doc/scripts/download-release.sh "$VERSION" linux-amd64` 获取完整 ZIP、摘要及签名。脚本比较摘要，仍需另验签。以下命令适用于提供 Ed25519 支持的 OpenSSL 3，公钥文件为可信的 PEM 格式。
+仅从[本仓发布页](https://github.com/amorphobia/tv-shuttle/releases)获取指定版本。未签名的包只提供 SHA-256 摘要，无法据此验证发布者身份。对于已签名版本，先从独立可信来源确认公钥，再用 `bash doc/scripts/download-release.sh "$VERSION" linux-amd64` 获取完整 ZIP、摘要及签名。脚本比较摘要，仍需另验签。以下命令适用于提供 Ed25519 支持的 OpenSSL 3，公钥文件为可信的 PEM 格式。
 
 ```sh
 set -eu
@@ -24,7 +24,7 @@ test "$(unzip -p "$file" RELEASE)" = "linux-amd64 $VERSION"
 
 ## 维护者构建和核验
 
-普通 CI 在 `master`、PR 和手动检查中只读运行。请在干净的 Git 检出中按以下顺序演练。
+PR 和手动触发的 CI 只运行检查。请在干净的 Git 检出中按以下顺序演练。
 Docker Buildx 的编译阶段以普通用户运行，按 [FFmpeg 固定摘要](../sources/SHA256SUMS)
 校验输入，导出音频模块、原始源码和 `build/wasm-record/` 构建记录。也可以在具备
 [本地工具链](../sources/README.md) 的环境下用 `bash scripts/rebuild-wasm.sh` 完成第一步。
@@ -55,20 +55,66 @@ FFmpeg 归档、WASM 和构建记录，再执行 `python3 -B scripts/source-pack
 上游提交，登记新快照的 SHA-256。若固定提交的归档字节变化，须复核来源和内容后再更新校验值。
 重新生成并审核第三方声明。不要把本机缓存、编译后的 WASM 或下载的 FFmpeg 归档纳入 Git。
 
-## 发布授权
+## 发布流程
 
-1. 只对本仓受保护的正式标签 `vX.Y.Z` 启用发布。目标提交须属于 `master` 历史，标签与
-   `config/version` 一致。为 `release` 和 `image-release` 环境设置审批与标签限制。普通分支、
-   PR 和手动事件无法直接发布。
-2. 配置 `TV_SHUTTLE_UPDATE_PUBKEY` 为 32 字节公钥的十六进制。编译阶段只读取公钥。
-   构建使用 `-X github.com/amorphobia/tv-shuttle/config.Version=…` 和
-   `-X github.com/amorphobia/tv-shuttle/updater.updatePublicKeyHex=…`。
-   仅在受保护的 `release` 环境 Secret 设置 `TV_SHUTTLE_SIGNING_KEY`，使用 Ed25519 种子或
-   私钥的十六进制。签名工具检查密钥配对，缺少签名会使发布失败。
-3. 发布 ZIP 前逐项核准各平台程序、页面、音频测试、许可、完整对应源码、摘要和安装回退方案。
-   按次设置仓库变量 `TV_SHUTTLE_RELEASE_TAG`，值与本次标签完全相同。发布页同时提供源码包、
-   相应摘要、FFmpeg 归档和校验清单，不覆盖现有附件。
-4. 镜像独立授权。先复核各平台基础镜像和 Alpine 软件包对应源码、许可与构建配方，完成必要的取源
-   和交付安排。确认后才可把 `TV_SHUTTLE_IMAGE_TAG` 和 `TV_SHUTTLE_APK_SOURCES_TAG` 都设为
-   本次标签。只有 `distribution` 阶段携带核验过的完整应用源码包。本地默认构建用于开发。
-   发布仅推送 `ghcr.io/amorphobia/tv-shuttle:<标签>`。完成后清除本次所有授权变量。
+- 向本仓 `master` 推送后，CI 通过才会更新固定的 [latest 预发布](https://github.com/amorphobia/tv-shuttle/releases/tag/latest)。
+  版本号由 `config/version` 的开发版号和七位提交号组成，例如 `v0.1.0-dev+c645734`。
+  开发版不使用发布密钥，仅供手动安装。标签和附件分步更新，请同时保存源码包并核对 ZIP 内的源码摘要。
+- 推送 `v` 开头的版本标签时，CI 使用标签名作为程序版本号，创建同名 Release，保留已有版本。
+  标签须指向 `master` 历史中的提交，格式与更新器一致，例如 `v0.1.0` 或 `v0.1.0-rc.1`。
+  带预发布后缀的版本会标为预发布。无需为每个版本修改 `config/version` 或仓库变量。
+- 两项密钥配置都为空时，版本包附有摘要，发布页标明未签名，仅支持手动安装。
+  配置签名后，构建阶段只嵌入公钥，发布阶段对每个最终 ZIP 签名并验签。
+  只配置一项、密钥不配对或已配置公钥但标签未受保护时，发布失败。
+
+## 配置 GitHub 签名
+
+签名让持有可信公钥的客户端验证更新包的来源和完整性。这里使用 Ed25519 给 ZIP 签名，
+Windows 的 EXE 发布者认证需要另行配置。Windows 和 Android 客户端始终只提供版本查询。
+
+1. 在 [Settings → Rules → Rulesets](https://github.com/amorphobia/tv-shuttle/settings/rules) 创建并启用标签规则集，
+   匹配 `v*`，限制创建者，禁止修改和删除发布标签。保持 `latest` 允许 CI 更新。
+2. 在 [Settings → Environments](https://github.com/amorphobia/tv-shuttle/settings/environments) 创建 `release` 环境。
+   在 **Deployment branches and tags** 选择 **Selected branches and tags**，添加类型为 **Tag**、模式为 `v*` 的规则。
+   可按需开启人工审批。环境限制和上一步的标签保护都要配置。
+3. 将私钥种子保存为 `release` 环境下的 **Environment secret**，名称为 `TV_SHUTTLE_SIGNING_KEY`。
+   公钥保存为 [Actions 仓库变量](https://github.com/amorphobia/tv-shuttle/settings/variables/actions) `TV_SHUTTLE_UPDATE_PUBKEY`。
+   两者均使用 64 位十六进制文本。请勿把私钥放进仓库级 Secret、普通变量、代码或日志。
+
+### 用 PowerShell 生成和上传
+
+完成前两步并登录 GitHub CLI 后，可以用下面的命令完成第三步。在仓库根目录运行。
+第一次生成时选择仓库外、只有自己能访问的目录。工具拒绝覆盖现有文件，标准输出只有公钥。
+已有密钥时跳过生成，直接将 `$key` 指向原种子文件，`$pub` 设为配套公钥。
+
+```powershell
+$key = Join-Path $HOME 'tv-shuttle-signing.seed'
+$pub = go run ./scripts/sign-release -generate-key $key
+if ($LASTEXITCODE -ne 0 -or $pub -notmatch '^[0-9a-f]{64}$') { throw '密钥生成失败' }
+```
+
+下列命令会写入 GitHub 设置。私钥通过标准输入传递。请在本地另外安全备份种子和公钥，
+保持后续版本使用同一密钥对，换钥前需安排旧客户端迁移。
+
+```powershell
+$repo = 'amorphobia/tv-shuttle'
+if ($pub -notmatch '^[0-9a-fA-F]{64}$') { throw '公钥格式错误' }
+(Get-Content -LiteralPath $key -Raw -ErrorAction Stop).Trim() |
+    gh secret set TV_SHUTTLE_SIGNING_KEY --env release --repo $repo
+if ($LASTEXITCODE -ne 0) { throw '写入环境密钥失败' }
+gh variable set TV_SHUTTLE_UPDATE_PUBKEY --body $pub --repo $repo
+if ($LASTEXITCODE -ne 0) { throw '写入仓库变量失败' }
+
+gh secret list --env release --repo $repo
+gh variable get TV_SHUTTLE_UPDATE_PUBKEY --repo $repo
+```
+
+核对密钥名称和返回的公钥。参阅 GitHub 的[环境配置](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)、
+[密钥命令](https://cli.github.com/manual/gh_secret_set)和[变量命令](https://cli.github.com/manual/gh_variable_set)。
+
+## 容器镜像授权
+
+镜像使用独立的 `image-release` 环境。先复核各平台基础镜像和 Alpine 软件包对应源码、许可与构建配方，完成取源
+和交付安排。确认后才可把 `TV_SHUTTLE_IMAGE_TAG` 和 `TV_SHUTTLE_APK_SOURCES_TAG` 都设为
+本次受保护的正式标签。只有 `distribution` 阶段携带核验过的完整应用源码包。本地默认构建用于开发。
+发布仅推送 `ghcr.io/amorphobia/tv-shuttle:<标签>`。完成后清除这两个镜像授权变量。

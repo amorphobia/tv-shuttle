@@ -16,7 +16,7 @@ import time
 from urllib.request import urlopen
 
 sys.dont_write_bytecode = True
-from package import NOTICES, read, require
+from package import NOTICES, build_version, read, require
 
 OUTPUT = Path("build/tv-shuttle-source.tar.gz")
 FFMPEG = "sources/ffmpeg-source.tar.xz"
@@ -148,7 +148,9 @@ def verify(commit):
             data = archive.extractfile(member).read()
             checksums[name] = sha(data)
             if name == "sources/build.json":
-                require(json.loads(data)["commit"] == commit, "Wrong source commit")
+                metadata = json.loads(data)
+                require(metadata["commit"] == commit, "Wrong source commit")
+                require(metadata["version"] == build_version(), "Wrong source version")
     for name, data, _ in project_files(commit):
         require(checksums.get(name) == sha(data), "Source differs from the tagged commit: " + name)
     for path in [*NOTICES, *RECORDS, FFMPEG, "sources/build.json", "scripts/rebuild-wasm.sh",
@@ -196,7 +198,7 @@ def build(commit, offline):
             add(name, data, mode)
         for path in [FFMPEG, *RECORDS]:
             add(path, read(path))
-        metadata = dict(commit=commit, version=read("config/version").decode().strip(),
+        metadata = dict(commit=commit, version=build_version(),
                         wasm_sha256=sha(read(WASM)), go=check_output(["go", "env", "GOVERSION"], text=True).strip(),
                         go_modules=go_sources(add), npm_packages=ui_sources(add, offline))
         add("sources/build.json", (json.dumps(metadata, indent=2) + "\n").encode())

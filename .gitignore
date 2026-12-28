@@ -38,6 +38,7 @@ ui/src/media-engine/docs/
 *.pcap
 *.pcapng
 *.key
+*.seed
 *.pem
 *.pfx
 *.bak

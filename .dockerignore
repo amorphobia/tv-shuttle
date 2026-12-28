@@ -13,6 +13,7 @@
 !LICENSING.md
 !sources/SHA256SUMS
 !scripts/rebuild-wasm.sh
+!scripts/version.sh
 !README.md
 !SOURCE.md
 !THIRD-PARTY-NOTICES
@@ -27,6 +28,7 @@
 **/.env*
 **/*.local
 **/*.key
+**/*.seed
 **/*.pem
 **/*.pfx
 **/*.log

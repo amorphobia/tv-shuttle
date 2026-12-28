@@ -1,6 +1,6 @@
 # TV Shuttle v0.1.0-dev 开发说明
 
-本版本尚未发布。版本号仅用于开发构建，首个正式标签待定。TVGate 的旧标签、Android 应用商店版本和容器标签不属于本项目。
+`latest` 跟随 `master` 更新，开发版号包含提交短哈希。版本标签使用独立发布页，程序版本号与标签一致。TVGate 的旧标签、Android 应用商店版本和容器标签不属于本项目。
 
 ## 面向使用者
 
@@ -19,6 +19,6 @@
 
 ## 发行准备
 
-每个[目标](../updater/platforms.txt)提供一个 ZIP、对应的 `.zip.dgst` 和 `.zip.sig`。归档内含稳定程序名、平台与版本标记、项目说明、许可证、第三方声明及固定版本源码入口。Linux 包还附带 systemd 单元。
+每个[目标](../updater/platforms.txt)提供一个 ZIP 和对应的 `.zip.dgst`。已签名版本另附 `.zip.sig`。归档内含稳定程序名、平台与版本标记、项目说明、许可证、第三方声明及对应源码入口。Linux 包还附带 systemd 单元。
 
-发布前须完成[第三方来源核查](../THIRD-PARTY-NOTICES)、[对应源码交付](../SOURCE.md)、签名环境和各平台验证。版本发布与容器发布分别授权。见[更新与发布检查](UPDATE-SECURITY.md)。旧版记录见 [TVGate 历史变更](CHANGELOG.md)。
+发布前须完成[第三方来源核查](../THIRD-PARTY-NOTICES)、[对应源码交付](../SOURCE.md)和各平台验证。启用自更新前需配置签名环境。版本发布与容器发布分别授权。见[更新与发布检查](UPDATE-SECURITY.md)。旧版记录见 [TVGate 历史变更](CHANGELOG.md)。

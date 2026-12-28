@@ -121,23 +121,33 @@ func FetchGithubReleases(cfg config.GithubConfig) ([]Release, error) {
 			lastErr = err
 			continue
 		}
-		var releases []Release
-		if json.Unmarshal(data, &releases) != nil || releases == nil {
+		var entries []struct {
+			Release
+			Prerelease bool `json:"prerelease"`
+			Draft      bool `json:"draft"`
+		}
+		if json.Unmarshal(data, &entries) != nil || entries == nil {
 			lastErr = errors.New("发布版本列表格式无效")
 			continue
 		}
+		releases := make([]Release, 0, len(entries))
 		valid := true
-		for _, release := range releases {
-			if !ValidReleaseTag(release.TagName) {
+		for _, entry := range entries {
+			// latest 是滚动开发版，即使镜像省略预发布标记也不列为升级目标。
+			if entry.TagName == "latest" || entry.Prerelease || entry.Draft {
+				continue
+			}
+			if !ValidReleaseTag(entry.TagName) {
 				valid = false
 				break
 			}
+			releases = append(releases, entry.Release)
 		}
 		if !valid {
 			lastErr = errors.New("发布版本标签无效")
 			continue
 		}
-		// 空列表表示仓库尚未发布，不等同于请求失败。
+		// 没有可选版本时仍返回空数组，区别于查询失败。
 		return releases, nil
 	}
 	return nil, lastErr

@@ -27,6 +27,32 @@ def read(path):
     return path.read_bytes()
 
 
+def build_version():
+    return os.getenv("VERSION") or check_output(["sh", "scripts/version.sh"], text=True).strip()
+
+
+def valid_version(version):
+    part = r"[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*"
+    return len(version) <= 128 and re.fullmatch(
+        rf"v[0-9]+\.[0-9]+\.[0-9]+(?:-{part})?(?:\+{part})?", version)
+
+
+def release_tag(version):
+    """Only push events in the upstream repository can produce public packages."""
+    if os.getenv("GITHUB_EVENT_NAME") != "push" or os.getenv("GITHUB_REPOSITORY") != "amorphobia/tv-shuttle":
+        return None
+    require(valid_version(version), "Invalid version")
+    ref = os.getenv("GITHUB_REF")
+    if ref == "refs/heads/master":
+        require(version == check_output(["sh", "scripts/version.sh"], text=True,
+                env=dict(os.environ, VERSION="", REVISION=os.environ["GITHUB_SHA"])).strip(),
+                "Development version mismatch")
+        require(not os.getenv("TV_SHUTTLE_UPDATE_PUBKEY"), "Development builds must not enable self-update")
+        return "latest"
+    require(ref == "refs/tags/" + version, "Tag/version mismatch")
+    return version
+
+
 def check_build(exe, platform, version):
     binary = read(exe)
     require(8 << 20 <= len(binary) <= 256 << 20, "Executable outside updater size limits")
@@ -59,25 +85,25 @@ def check_build(exe, platform, version):
 
 def package(platform, version):
     require(platform in read("updater/platforms.txt").decode().split(), "Unknown platform")
-    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version), "Invalid version")
+    require(valid_version(version), "Invalid version")
     commit = check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     require(re.fullmatch("[0-9a-f]{40}", commit), "Invalid commit")
-    if os.getenv("GITHUB_REF_TYPE") == "tag":
-        require(version == os.getenv("GITHUB_REF_NAME") == read("config/version").decode().strip(),
-                "Tag/version mismatch")
-        require(os.getenv("TV_SHUTTLE_UPDATE_PUBKEY"), "Update key required")
+    tag = release_tag(version)
+    if tag:
         require(not check_output(["git", "status", "--porcelain"]), "Dirty release tree")
     exe = "tv-shuttle.exe" if platform.startswith("windows-") else "tv-shuttle"
     binary = check_build(Path("build") / platform / exe, platform, version)
     materials = {name: read(name) for name in NOTICES}
     materials["RELEASE"] = f"{platform} {version}\n".encode()
     materials["SOURCE.md"] += f"\n\n[{version} · {commit}](https://github.com/amorphobia/tv-shuttle/tree/{commit})\n".encode()
-    if os.getenv("GITHUB_REF_TYPE") == "tag":
+    if tag:
         source = "tv-shuttle-source.tar.gz"
         digest = read(f"build/{source}.sha256").decode().strip()
         require(re.fullmatch(r"[a-f0-9]{64}  tv-shuttle-source\.tar\.gz", digest), "Missing source digest")
-        url = f"https://github.com/amorphobia/tv-shuttle/releases/download/{version}/{source}"
+        url = f"https://github.com/amorphobia/tv-shuttle/releases/download/{tag}/{source}"
         materials["SOURCE.md"] += f"\n[完整对应源码]({url})\n\nSHA-256 `{digest.split()[0]}`\n".encode()
+        if tag == "latest":
+            materials["SOURCE.md"] += "开发版附件随 master 更新，请同时保存本次源码包并核对摘要。\n".encode()
     if platform.startswith("linux-"):
         materials["tv-shuttle.service"] = read("doc/tv-shuttle.service")
     dest = Path("build") / f"tv-shuttle-{platform}.zip"

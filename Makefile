@@ -1,7 +1,6 @@
 # GNU Make with a POSIX shell. Run make list for canonical platform names.
 .DEFAULT_GOAL := all
-VERSION ?= $(strip $(file <config/version))
-export VERSION
+export VERSION REVISION
 export TV_SHUTTLE_UPDATE_PUBKEY
 PLATFORMS := $(strip $(file <updater/platforms.txt))
 ANDROID := $(filter android-%,$(PLATFORMS))

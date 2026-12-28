@@ -67,23 +67,28 @@ bash scripts/rebuild-wasm.sh --source /path/to/modified-ffmpeg
 
 使用满足 `go.mod` 要求的 Go、Node.js 24 和 npm。`ui/src/` 包含可修改的
 TypeScript、TSX、样式和播放器源文件。设置 `REVISION` 以便管理页和播放器指向本版源码。
-使用发行源码包时从 `sources/build.json` 读取提交号，使用 Git 检出时从 HEAD 读取。
+发行源码包的 `sources/build.json` 记录提交号和实际版本。Git 检出默认使用开发版号，
+如需重建标签版本，请在执行下列命令前设置并导出 `VERSION` 为相应标签名。
 
 ```sh
 if test -f sources/build.json; then
     export REVISION=$(node -p "require('./sources/build.json').commit")
+    export VERSION=$(node -p "require('./sources/build.json').version")
 else
     export REVISION="$(git rev-parse HEAD)"
+    export VERSION="$(sh scripts/version.sh)"
 fi
 npm --prefix ui ci --ignore-scripts
 npm --prefix ui test
 npm --prefix ui run build
-go build -mod=readonly -trimpath -o tv-shuttle .
+go build -mod=readonly -trimpath \
+    -ldflags "-X github.com/amorphobia/tv-shuttle/config.Version=$VERSION" -o tv-shuttle .
 ./tv-shuttle -version
 ```
 
 若没有可用的提交号，前端链接指向 `master` 的通用源码说明。Windows 将输出文件名
-改为 `tv-shuttle.exe` 并运行 `.\tv-shuttle.exe -version`。默认版本来自 `config/version`。
+改为 `tv-shuttle.exe` 并运行 `.\tv-shuttle.exe -version`。默认开发版号来自 `config/version`，
+以 `-dev` 结尾且提交号可用时追加 `+` 和提交号的前七位。
 正式构建的平台、版本参数和公开验证密钥注入方式见同一提交的
 `.github/workflows/release.yml`、`Makefile` 和 `scripts/build-android.sh`。
 修改、重建和运行程序无需发布私钥。

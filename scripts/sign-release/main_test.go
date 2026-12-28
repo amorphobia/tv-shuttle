@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,9 +9,70 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestGenerateKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "signing.seed")
+	var stdout, stderr bytes.Buffer
+	args := []string{"-generate-key", path}
+	if code := run(args, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("key generation failed (exit %d)", code)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatalf("unexpected seed permissions: %v", info.Mode())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := hex.DecodeString(strings.TrimSuffix(string(data), "\n"))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		t.Fatal("invalid seed file")
+	}
+	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
+	if stdout.String() != hex.EncodeToString(pub)+"\n" {
+		t.Fatal("expected only the matching public key on stdout")
+	}
+
+	t.Setenv("TV_SHUTTLE_SIGNING_KEY", string(data))
+	t.Setenv("TV_SHUTTLE_UPDATE_PUBKEY", stdout.String())
+	pkg := filepath.Join(dir, "package.zip")
+	if err := os.WriteFile(pkg, []byte("test payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{pkg}, &stdout, &stderr); code != 0 {
+		t.Fatalf("generated key could not sign a package (exit %d)", code)
+	}
+	if _, err := os.Stat(pkg + ".sig"); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(args, &stdout, &stderr); code != 1 || stdout.Len() != 0 || stderr.Len() == 0 {
+		t.Fatal("expected key generation to refuse an existing file")
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, data) {
+		t.Fatal("existing seed was modified")
+	}
+}
+
+func TestGenerateKeyUsage(t *testing.T) {
+	for _, args := range [][]string{{"-generate-key"}, {"-generate-key", "a", "b"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "-generate-key") {
+			t.Fatal("expected key generation usage on stderr")
+		}
+	}
+}
 
 func TestSignRelease(t *testing.T) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)

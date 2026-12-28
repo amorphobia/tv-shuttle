@@ -23,7 +23,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODULE="github.com/amorphobia/tv-shuttle"
 OUT_DIR="${OUT_DIR:-$ROOT/build}"
 ANDROID_API="${ANDROID_API:-21}"
-VERSION="${VERSION:-$(cat "$ROOT/config/version")}"
+VERSION=$(sh "$ROOT/scripts/version.sh")
 
 # ---- 定位 NDK ----
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"

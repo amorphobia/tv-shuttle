@@ -118,14 +118,21 @@ func TestReadOnlyReleaseList(t *testing.T) {
 	updatePublicKeyHex = ""
 	for _, tc := range []struct {
 		name, body string
-		count      int
-		fail       bool
+		want       []Release
 	}{
-		{"empty", "[]", 0, false},
-		{"release", `[{"tag_name":"v0.1.0-rc.1"}]`, 1, false},
-		{"error page", "<html></html>", 0, true},
-		{"invalid list", "null", 0, true},
-		{"invalid tag", `[{"tag_name":"v1.0.0/../fake"}]`, 0, true},
+		{"empty", "[]", []Release{}},
+		{"release", `[{"tag_name":"v0.1.0-rc.1"}]`, []Release{{TagName: "v0.1.0-rc.1"}}},
+		{"only development builds", `[{"tag_name":"latest","prerelease":true}]`, []Release{}},
+		{"mixed list", `[
+			{"tag_name":"latest"},
+			{"tag_name":"v1.2.0","draft":true},
+			{"tag_name":"v1.1.0"},
+			{"tag_name":"v1.1.0-rc.1","prerelease":true},
+			{"tag_name":"v1.0.0"}
+		]`, []Release{{TagName: "v1.1.0"}, {TagName: "v1.0.0"}}},
+		{"error page", "<html></html>", nil},
+		{"invalid list", "null", nil},
+		{"invalid tag", `[{"tag_name":"latest"},{"tag_name":"v1.0.0/../fake"}]`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			urls := interceptReleaseRequests(t, func(url string) (int, []byte) {
@@ -138,7 +145,7 @@ func TestReadOnlyReleaseList(t *testing.T) {
 				return http.StatusOK, []byte(tc.body)
 			})
 			releases, err := FetchGithubReleases(testMirrors())
-			if (err != nil) != tc.fail || len(releases) != tc.count || !tc.fail && releases == nil {
+			if (err != nil) != (tc.want == nil) || !reflect.DeepEqual(releases, tc.want) {
 				t.Fatalf("unexpected release result: %v %v", releases, err)
 			}
 			if !reflect.DeepEqual(*urls, []string{primary + api, backup + api, api}) {
@@ -148,6 +155,25 @@ func TestReadOnlyReleaseList(t *testing.T) {
 				t.Fatal("unsigned build should reject executable updates before download")
 			}
 		})
+	}
+}
+
+func TestUpdateRejectsNonVersionTags(t *testing.T) {
+	original := updatePublicKeyHex
+	t.Cleanup(func() { updatePublicKeyHex = original })
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updatePublicKeyHex = hex.EncodeToString(pub)
+	interceptReleaseRequests(t, func(url string) (int, []byte) {
+		t.Fatalf("unexpected download: %s", url)
+		return http.StatusNotFound, nil
+	})
+	for _, tag := range []string{"latest", "dev+123abcd", "latest/../v1.0.0"} {
+		if ValidReleaseTag(tag) || UpdateFromGithub(testMirrors(), tag) == nil {
+			t.Errorf("accepted invalid update target %q", tag)
+		}
 	}
 }
 

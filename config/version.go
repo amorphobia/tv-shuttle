@@ -2,20 +2,36 @@ package config
 
 import (
 	_ "embed"
+	"runtime/debug"
 	"strings"
 )
 
 //go:embed version
 var versionFile string
 
-// Version 是程序版本号，默认从 version 文件读取
-// 可以在编译时通过 -ldflags 覆盖，例如:
-// go build -ldflags "-X 'github.com/amorphobia/tv-shuttle/config.Version=v0.1.0-dev'" .
-var Version = ""
+// Version 默认取自 version 文件。通过 -ldflags -X 显式指定的版本保持原样。
+var Version string
 
 func init() {
-	// 如果 Version 没被 ldflags 覆盖，则用 embed 文件内容
-	if Version == "" {
-		Version = strings.TrimSpace(versionFile)
+	if Version != "" {
+		return
 	}
+	Version = strings.TrimSpace(versionFile)
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" {
+				Version = versionWithRevision(Version, setting.Value)
+				break
+			}
+		}
+	}
+}
+
+// 直接 go build 时使用 Go 记录的提交号，格式与 scripts/version.sh 一致。
+func versionWithRevision(version, revision string) string {
+	if !strings.HasSuffix(version, "-dev") || strings.Contains(version, "+") ||
+		len(revision) < 7 || strings.Trim(revision, "0123456789abcdefABCDEF") != "" {
+		return version
+	}
+	return version + "+" + strings.ToLower(revision[:7])
 }
