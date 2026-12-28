@@ -12,7 +12,9 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/pion/rtp"
+
 	"github.com/amorphobia/tv-shuttle/config"
+	"github.com/amorphobia/tv-shuttle/internal/rtspurl"
 	p "github.com/amorphobia/tv-shuttle/proxy"
 )
 
@@ -55,7 +57,7 @@ func testRTSP(ctx context.Context, proxy config.ProxyConfig, rtspURL, ua string,
 	}
 
 	// 解析 RTSP URL
-	parsedURL, err := base.ParseURL(rtspURL)
+	parsedURL, err := base.ParseURL(rtspurl.NormalizeScheme(rtspURL))
 	if err != nil {
 		return 0, 0, fmt.Errorf("解析 RTSP 地址失败: %w", err)
 	}
@@ -71,6 +73,7 @@ func testRTSP(ctx context.Context, proxy config.ProxyConfig, rtspURL, ua string,
 		}
 	}
 	client := &gortsplib.Client{
+		OnResponse:               rtspurl.NormalizeResponse,
 		Scheme:                   parsedURL.Scheme,
 		Host:                     parsedURL.Host,
 		Protocol:                 &protocol,

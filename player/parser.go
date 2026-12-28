@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+
+	"github.com/amorphobia/tv-shuttle/internal/rtspurl"
 )
 
 // parseSubscription 根据内容识别 M3U 或逗号 TXT，返回频道列表与 EPG 来源。
@@ -42,7 +44,7 @@ func parseM3U(content []byte) ([]*Channel, EPGSource) {
 		}
 		// URL 行
 		if pending != nil {
-			pending.RawURL = strings.TrimSpace(line)
+			pending.RawURL = rtspurl.NormalizeScheme(line)
 			pending.Scheme = schemeOf(pending.RawURL)
 			if pending.Scheme != "" {
 				pending.EpgType = "m3u"
@@ -195,7 +197,7 @@ func parseTXT(content []byte, src string) ([]*Channel, EPGSource) {
 			continue
 		}
 		name := strings.TrimSpace(line[:comma])
-		u := strings.TrimSpace(line[comma+1:])
+		u := rtspurl.NormalizeScheme(strings.TrimSpace(line[comma+1:]))
 		sch := schemeOf(u)
 		if sch == "" || name == "" {
 			continue

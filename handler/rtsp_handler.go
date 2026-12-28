@@ -18,6 +18,7 @@ import (
 
 	"github.com/amorphobia/tv-shuttle/auth"
 	"github.com/amorphobia/tv-shuttle/config"
+	"github.com/amorphobia/tv-shuttle/internal/rtspurl"
 	"github.com/amorphobia/tv-shuttle/lb"
 	"github.com/amorphobia/tv-shuttle/logger"
 	"github.com/amorphobia/tv-shuttle/monitor"
@@ -102,6 +103,7 @@ func RtspToHTTPHandler(w http.ResponseWriter, r *http.Request) {
 	defer monitor.ActiveClients.Unregister(connID, "RTSP")
 
 	client := &gortsplib.Client{
+		OnResponse:    rtspurl.NormalizeResponse,
 		Scheme:        parsedURL.Scheme,
 		Host:          parsedURL.Host,
 		AnyPortEnable: true,
