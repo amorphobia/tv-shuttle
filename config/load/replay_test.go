@@ -39,7 +39,8 @@ func TestReplayTCPCatalog(t *testing.T) {
 		t.Fatalf("disabled replay must not open a catalog: %v", err)
 	}
 	const source = "rtsp://local.invalid:554/vod?demo=private%2Bvalue%3D&other=1"
-	const valid = "A_1-x: '" + source + "'\n"
+	const mixed = "RtSp://local.invalid/Live%2FHD?Sig=Aa%2bB"
+	const valid = "A_1-x: '" + source + "'\nHD: '" + mixed + "'\n"
 	const enabled = "enabled: true\n  catalog: private.yaml"
 	const networks = "\n  redirect_networks: ['192.0.2.0/24:554,55554', '198.51.100.16/28:8554']"
 	write(catalog, valid)
@@ -47,7 +48,8 @@ func TestReplayTCPCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := config.Cfg.RTSPReplay
-	if !snapshot.Enabled || snapshot.FirstMediaTimeout != 1500*time.Millisecond || snapshot.Channels["A_1-x"] != source ||
+	if !snapshot.Enabled || snapshot.FirstMediaTimeout != 1500*time.Millisecond ||
+		snapshot.Channels["A_1-x"] != source || snapshot.Channels["HD"] != mixed ||
 		!slices.Equal(snapshot.RedirectHosts, []string{"edge.invalid:8554", "[::1]:554"}) {
 		t.Fatal("catalog or replay options not loaded")
 	}

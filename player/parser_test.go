@@ -23,6 +23,19 @@ func TestParseM3URTSP(t *testing.T) {
 	}
 }
 
+func TestSubscriptionRTSPScheme(t *testing.T) {
+	const tail = "://Media.invalid/Live%2FHD?Sig=Ab%2bc"
+	for _, input := range []string{
+		"#EXTM3U\n#EXTINF:-1,Live\nRTSP" + tail,
+		"Live,rTsP" + tail,
+	} {
+		channels, _ := parseSubscription([]byte(input), "sub")
+		if len(channels) != 1 || channels[0].Scheme != "rtsp" || channels[0].RawURL != "rtsp"+tail {
+			t.Fatalf("unexpected channel for %q: %+v", input, channels)
+		}
+	}
+}
+
 func TestParseTXT(t *testing.T) {
 	content := []byte("爱看咪咕,#genre#\nCCTV1,https://a/b.php?id=cctv1\nCCTV2,https://a/b.php?id=cctv2\n\n" +
 		"epg=https://epg.<your-domain>/?ch={name}&date={date}\n" +

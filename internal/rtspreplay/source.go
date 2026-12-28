@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
+
+	"github.com/amorphobia/tv-shuttle/internal/rtspurl"
 )
 
 var (
@@ -66,7 +68,7 @@ func ValidSource(raw string) bool {
 }
 
 func parseSource(raw string) *base.URL {
-	u, err := base.ParseURL(raw)
+	u, err := base.ParseURL(rtspurl.NormalizeScheme(raw))
 	if err != nil || strings.ContainsAny(raw, " \t#") || !validTarget(u) {
 		return nil
 	}

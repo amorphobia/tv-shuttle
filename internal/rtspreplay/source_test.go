@@ -30,6 +30,21 @@ func TestReplayTCPSource(t *testing.T) {
 	}
 }
 
+func TestReplayTCPScheme(t *testing.T) {
+	const tail = "://Media.invalid:554/Live%2FHD?Sig=Ab%2bc&Token=RTSP://X"
+	for _, scheme := range []string{"rtsp", "RTSP", "rTsP"} {
+		u, err := entryURL(scheme+tail, sdpSeek)
+		if err != nil || u.String() != "rtsp"+tail+"&playseek="+sdpSeek {
+			t.Fatalf("unexpected entry for %s: %v (%v)", scheme, u, err)
+		}
+	}
+	for _, src := range []string{"RTSPS" + tail, "RTSP://user:pass@example.invalid/Live", "RTSP://:554/Live"} {
+		if ValidSource(src) {
+			t.Errorf("invalid source accepted: %q", src)
+		}
+	}
+}
+
 func TestReplayTCPRedirectPolicy(t *testing.T) {
 	entry, err := entryURL("rtsp://example.invalid/entry", sdpSeek)
 	if err != nil {
