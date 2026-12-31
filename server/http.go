@@ -355,6 +355,8 @@ func RegisterJXAndProxyMux(mux *http.ServeMux, cfg *config.Config) {
 		ph := player.EnsureHandler(&cfg.Player)
 		mux.Handle("/api/player/channels", SecurityHeaders(http.HandlerFunc(ph.ServeChannels)))
 		mux.Handle("/api/player/epg", SecurityHeaders(http.HandlerFunc(ph.ServeEPG)))
+		mux.Handle("/api/player/epg.xml", SecurityHeaders(http.HandlerFunc(ph.ServeEPGXML)))
+		mux.Handle("/api/player/epg.xml.gz", SecurityHeaders(http.HandlerFunc(ph.ServeEPGXML)))
 		mux.Handle("/api/player/catchup", SecurityHeaders(http.HandlerFunc(ph.ServeCatchup)))
 		mux.Handle("/player/", SecurityHeaders(http.HandlerFunc(ph.ServePull)))
 		// 旧版 /pp/ 独立播放页：直接服务 SPA 播放器（不跳转后台路径，

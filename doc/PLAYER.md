@@ -180,6 +180,19 @@ player:
 
 同一频道可用多个 `display-name` 匹配。XMLTV 和 JSON 模板中的节目简介会保留在 `desc` 字段中。
 
+### XMLTV 导出
+
+在管理页的播放器设置中复制完整节目单地址。支持 gzip 的播放器可以在 M3U 首行这样指定节目单：
+
+```m3u
+#EXTM3U x-tvg-url="http://<host>/api/player/epg.xml.gz"
+```
+
+- `/api/player/epg.xml` 与 `/api/player/epg.xml.gz` 内容相同，启用全局鉴权时需带有效令牌。
+- 整表导出包含当前订阅频道和已加载的 XMLTV 节目，包括未订阅的 XMLTV 频道。它不会逐台请求模板源。结果在服务端缓存最多两分钟，频道或节目单更新后失效。
+- `?ch=CCTV1` 或 `?name=CCTV1` 按频道名或 tvg-id 查询单台，默认今天，也可使用模板源。跨午夜的结束时刻按次日输出。
+- `?date=20261231` 限定日期，也接受 `2026-12-31` 或 `2026/12/31`。无效日期返回 HTTP 400。整表省略日期时输出全部已加载日期。
+
 ## 回看（catchup）
 
 `http/https` 源自动支持回看，订阅内无需额外声明。流程：播放页依据 EPG 节目单选择节目 → 请求 `/api/player/catchup?key=<key>&from=<unix秒>&to=<unix秒>` → 服务端把 Unix 秒换算为 `YmdHis` 本地时间串，在频道源地址上拼接 `playseek=<start>-<end>`（时差由源侧处理）→ 登记短 token 后返回 `{"play":"/player/<key>/<token>"}` 播放地址。

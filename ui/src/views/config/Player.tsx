@@ -18,6 +18,34 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+interface EndpointProps {
+  origin: string;
+  auth: AuthConfig | null;
+}
+
+export function PlayerEpgLinks({ origin, auth }: EndpointProps) {
+  const query = appendGlobalToken(`${origin}/api/player/epg?ch={name}&date={date}`, auth);
+  const xml = appendGlobalToken(`${origin}/api/player/epg.xml`, auth);
+  const gzip = appendGlobalToken(`${origin}/api/player/epg.xml.gz`, auth);
+  return (
+    <>
+      <Field
+        label="单频道 EPG 查询（JSON）"
+        hint="ch 可填频道名或 tvg-id。返回 112114 兼容格式，节目时间为 HH:MM。"
+      >
+        <Input aria-label="单频道 EPG 查询" className="font-mono" readOnly value={query} onFocus={(e) => e.currentTarget.select()} />
+      </Field>
+      <Field
+        label="XMLTV 节目单（压缩版和原始 XML）"
+        hint="可将任一地址填入 M3U 的 x-tvg-url。整份导出使用已加载的 XMLTV 数据。用 ch 或 name 指定频道时也可查询模板源，用 date=YYYYMMDD 指定日期。启用全局鉴权后，查询和导出都需要有效令牌。"
+      >
+        <Input aria-label="XMLTV gzip" className="font-mono" readOnly value={gzip} onFocus={(e) => e.currentTarget.select()} />
+        <Input aria-label="XMLTV XML" className="font-mono" readOnly value={xml} onFocus={(e) => e.currentTarget.select()} />
+      </Field>
+    </>
+  );
+}
+
 /** 多订阅源文本框 ↔ 列表：一行一个源；空行与首尾空白忽略。 */
 function parseSources(text: string): string[] {
   return text
@@ -53,8 +81,6 @@ export function PlayerPage() {
   // 独立播放入口外链（跟随当前访问的 host:port）。只展示 /pp——
   // 它是不暴露后台路径的公开地址，可直接分享给电视/手机/其他播放器。
   const externalLink = appendGlobalToken(`${window.location.origin}/pp`, globalAuth);
-  // 对外 EPG 接口地址：可原样填到别的播放器当 EPG 源（{name} 由对方按频道名填充）
-  const epgEndpoint = appendGlobalToken(`${window.location.origin}/api/player/epg?ch={name}&date={date}`, globalAuth);
 
   const copyExternal = async () => {
     // HTTP 局域网环境无 navigator.clipboard（非安全上下文），退化为 execCommand
@@ -160,7 +186,7 @@ export function PlayerPage() {
             <span className="text-sm">安卓设备启动进入播放页</span>
           </div>
           <p className="text-xs text-muted-foreground">YAML 标记位（player.android_autoplay）：安卓客户端 App 读取该标记自行控制启动是否进入播放页；未配置默认不进入，显式开启后才自动进入。本服务不做任何行为控制。</p>
-          <p className="text-xs text-muted-foreground">开启后挂载 /api/player/channels、/player/&lt;key&gt;、/api/player/epg 与播放页 /web/player；/pp/ 为独立播放页入口（不跳转、不暴露后台路径）</p>
+          <p className="text-xs text-muted-foreground">开启后提供频道列表、播放流、EPG 查询和 XMLTV 导出。可通过 /pp 独立访问播放页，无需公开后台路径。</p>
           <Field label="订阅源" hint="M3U 或 逗号TXT；此地址 = 允许拉取的源白名单，真实流地址不外露。本栏也可直接写多个源（换行/逗号/分号分隔），更多源建议填下方「多订阅源」">
             <Input
               className="font-mono"
@@ -222,12 +248,7 @@ export function PlayerPage() {
               placeholder={"http://epg.51zmt.top:8000/e1.xml.gz\nhttps://epg.example.com/e.xml.gz\nhttps://epg.example.com/?ch={name}&date={date}"}
             />
           </Field>
-          <Field
-            label="对外 EPG 接口（可填到其它播放器当 EPG 源）"
-            hint={`本机同时提供标准查询接口：${epgEndpoint}（key= 为播放器内部用法；ch= 可填频道名或 tvg-id，第三方无需知道订阅格式）。响应为 112114 兼容形态（channel_name/epg_data，时间为 HH:MM）。接口受全局 token 保护（与其它 /api 一致）。`}
-          >
-            <Input className="font-mono" readOnly value={epgEndpoint} onFocus={(e) => e.currentTarget.select()} />
-          </Field>
+          <PlayerEpgLinks origin={window.location.origin} auth={globalAuth} />
           <Field label="台标模板（可选，M3U/txt 无 tvg-logo 时兜底）" hint="含 {name}=频道名；M3U 自带 tvg-logo 优先">
             <Input
               className="font-mono"

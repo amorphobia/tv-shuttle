@@ -50,6 +50,10 @@ type Handler struct {
 	// 同一地址连续失败到上限后进入冷却期，冷却期内直接返回错误、不再打上游。
 	// 客户端反复重拉同一个坏分片时（14s 一轮、永不放弃），这层是唯一的止停点。
 	failures sync.Map // "key|地址" -> *failStreak
+	// epgXMLCache: 完整 XMLTV 导出缓存（按 host/date/gzip 缓存 2 分钟），避免公共
+	// 接口被高频请求反复做全量遍历 + 序列化 + gzip 造成 CPU/内存放大。
+	epgXMLCacheMu sync.Mutex
+	epgXMLCache   []epgXMLCacheEntry
 }
 
 // failStreak 记录同一「频道 + 上游地址」的连续失败次数与冷却截止时刻。
@@ -246,19 +250,19 @@ func (h *Handler) ServeEPG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// key 优先：能被 /player/<key> 播放的频道，其 tvg-id/名称由服务端换算
-	var tvgID, chanName string
+	var tvgID, chanName, tvgName string
 	if key != "" {
 		ch := h.mgr.GetByKey(key)
 		if ch == nil {
 			http.Error(w, "channel not found", http.StatusForbidden)
 			return
 		}
-		tvgID, chanName = ch.TVGID, ch.Name
+		tvgID, chanName, tvgName = ch.TVGID, ch.Name, ch.TVGName
 	} else {
 		chanName = name
 	}
 	date := normalizeEPGDate(q.Get("date"))
-	progs := h.serveEPGQuery(r.Context(), tvgID, chanName, date)
+	progs := h.serveEPGQuery(r.Context(), tvgID, chanName, date, tvgName)
 	if progs == nil {
 		progs = []Program{}
 	}
@@ -390,7 +394,7 @@ func isPlaceholderSchedule(progs []Program) bool {
 //     结果为空*或只是占位*时再用整份 XMLTV 库（EPGBank）补齐；
 //   - 主来源为 xml：先查 EPGBank（内部已合并全部 xml 来源），该频道为空时再用
 //     模板来源补齐（xml 从未加载成功 / 该频道不在 xml 里，都走这条）。
-func (h *Handler) serveEPGQuery(ctx context.Context, ch, name, date string) []Program {
+func (h *Handler) serveEPGQuery(ctx context.Context, ch, name, date string, aliases ...string) []Program {
 	es := h.mgr.EPGSource()
 	tpls := h.mgr.EPGTemplates()
 	if es.Type == "template" && len(tpls) > 0 && name != "" {
@@ -401,12 +405,12 @@ func (h *Handler) serveEPGQuery(ctx context.Context, ch, name, date string) []Pr
 		if len(progs) > 0 && !isPlaceholderSchedule(progs) {
 			return progs
 		}
-		if bank := h.bankPrograms(ch, name, date); len(bank) > 0 {
+		if bank := h.bankPrograms(ch, name, date, aliases...); len(bank) > 0 {
 			return bank
 		}
 		return progs
 	}
-	progs := h.bankPrograms(ch, name, date)
+	progs := h.bankPrograms(ch, name, date, aliases...)
 	if len(progs) == 0 && name != "" && len(tpls) > 0 {
 		// 模板补齐同样不采信占位：宁可回空，也不放假节目单。
 		if tpl := h.mergeTemplateEPGs(ctx, tpls, name, date); !isPlaceholderSchedule(tpl) {
@@ -417,15 +421,9 @@ func (h *Handler) serveEPGQuery(ctx context.Context, ch, name, date string) []Pr
 }
 
 // bankPrograms 查本地 EPGBank（整份 XMLTV 来源，已按频道合并多份数据）。
-func (h *Handler) bankPrograms(ch, name, date string) []Program {
-	q := ch
-	if q == "" {
-		q = name
-	}
-	if q == "" {
-		return nil
-	}
-	return h.mgr.EPG().Programs(q, date)
+func (h *Handler) bankPrograms(ch, name, date string, aliases ...string) []Program {
+	// 不同 XMLTV 源对同一频道可能使用不同 ID。逐源先试订阅 ID，再按名字补齐。
+	return h.mgr.EPG().ProgramsAny(channelEPGKeys(ch, name, aliases...), date)
 }
 
 // mergeTemplateEPGs 按优先级逐个查询模板来源并合并结果：同一开始时间（from）已由

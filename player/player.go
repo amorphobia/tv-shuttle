@@ -78,6 +78,8 @@ type Manager struct {
 	order    []*Channel          // 频道，按订阅行序
 	groups   []string
 
+	channelRevision uint64 // 发布频道表时递增，用于刷新 XMLTV 导出缓存
+
 	// EPG 来源（随 /api/player/epg 查询 + /api/player/channels 下发）：
 	// epgSource 为主来源（优先级最高那个，界面据此判断"是否配了 EPG"）；
 	// epgURLs  为**全部** xml 型来源（订阅内嵌 + 配置），EPGBank 逐个拉取解析后按频道合并；
@@ -500,6 +502,7 @@ func (m *Manager) Reload() {
 	m.channels = newCh
 	m.byURL = newByURL
 	m.order = newOrder
+	m.channelRevision++
 	m.groups = newGroups
 	m.epgSource = mainSrc
 	m.epgURLs = xmlURLs
