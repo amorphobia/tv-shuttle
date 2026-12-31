@@ -3,7 +3,6 @@ package player
 import (
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/md5"
 	"crypto/sha1"
@@ -303,6 +302,7 @@ func epgStandardData(progs []Program) []epgStandardEntry {
 			Title: p.Title,
 			Start: epgClock(p.Start),
 			End:   epgClock(p.Stop),
+			Desc:  p.Desc,
 		})
 	}
 	return out
@@ -480,21 +480,9 @@ func (h *Handler) fetchTemplateEPG(ctx context.Context, u string) []Program {
 		return nil
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	body, err := readEPGBody(resp.Body, 4<<20, 16<<20)
 	if err != nil {
 		return nil
-	}
-	// gzip 魔数识别：模板源常以 .xml.gz 提供整份/单频道 XMLTV，解压后复用同一解析链
-	if len(body) >= 2 && body[0] == 0x1f && body[1] == 0x8b {
-		zr, err := gzip.NewReader(bytes.NewReader(body))
-		if err != nil {
-			return nil
-		}
-		body, err = io.ReadAll(zr)
-		zr.Close()
-		if err != nil {
-			return nil
-		}
 	}
 	return parseEPGContent(body)
 }
@@ -511,12 +499,13 @@ func parseEPGContent(body []byte) []Program {
 			Start string `json:"start"`
 			End   string `json:"end"`
 			Title string `json:"title"`
+			Desc  string `json:"desc"`
 		} `json:"epg_data"`
 	}
 	if err := json.Unmarshal(body, &epgObj); err == nil && len(epgObj.EpgData) > 0 {
 		out := make([]Program, 0, len(epgObj.EpgData))
 		for _, e := range epgObj.EpgData {
-			out = append(out, Program{Start: e.Start, Stop: e.End, Title: e.Title})
+			out = append(out, Program{Start: e.Start, Stop: e.End, Title: e.Title, Desc: e.Desc})
 		}
 		return out
 	}
@@ -527,11 +516,7 @@ func parseEPGContent(body []byte) []Program {
 	if err := xml.Unmarshal(body, &x); err == nil && len(x.Programmes) > 0 {
 		out := make([]Program, 0, len(x.Programmes))
 		for _, p := range x.Programmes {
-			title := ""
-			if len(p.Title) > 0 {
-				title = p.Title[0].Value
-			}
-			out = append(out, Program{Start: p.Start, Stop: p.Stop, Title: title})
+			out = append(out, Program{Start: p.Start, Stop: p.Stop, Title: firstXMLTVText(p.Title), Desc: firstXMLTVText(p.Desc)})
 		}
 		return out
 	}
@@ -540,11 +525,12 @@ func parseEPGContent(body []byte) []Program {
 		Title string `json:"title"`
 		Start string `json:"start"`
 		Stop  string `json:"stop"`
+		Desc  string `json:"desc"`
 	}
 	if json.Unmarshal(body, &j) == nil && len(j) > 0 {
 		out := make([]Program, 0, len(j))
 		for _, p := range j {
-			out = append(out, Program{Start: p.Start, Stop: p.Stop, Title: p.Title})
+			out = append(out, Program{Start: p.Start, Stop: p.Stop, Title: p.Title, Desc: p.Desc})
 		}
 		return out
 	}

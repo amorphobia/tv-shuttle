@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -22,15 +23,16 @@ type Program struct {
 	Start string `json:"from"`
 	Stop  string `json:"to"`
 	Title string `json:"title"`
+	Desc  string `json:"desc,omitempty"`
 }
 
 type xmltvChannel struct {
-	ID   string `xml:"id,attr"`
-	Name string `xml:"display-name"`
+	ID    string   `xml:"id,attr"`
+	Names []string `xml:"display-name"`
 }
 
 type xmltvTitle struct {
-	Lang  string `xml:"lang,attr"`
+	Lang  string `xml:"lang,attr,omitempty"`
 	Value string `xml:",chardata"`
 }
 
@@ -39,6 +41,7 @@ type xmltvProgramme struct {
 	Start   string       `xml:"start,attr"`
 	Stop    string       `xml:"stop,attr"`
 	Title   []xmltvTitle `xml:"title"`
+	Desc    []xmltvTitle `xml:"desc"`
 }
 
 type xmltv struct {
@@ -55,6 +58,7 @@ type EPGBank struct {
 	mu sync.RWMutex
 	// sets 已加载来源的数据，顺序即优先级（订阅内嵌来源 → 配置来源）
 	sets     []*epgDataset
+	revision uint64 // 仅在成功安装新数据后递增，供导出缓存校验
 	loaded   bool
 	interval time.Duration
 	stop     chan struct{}
@@ -77,7 +81,7 @@ func NewEPGBank() *EPGBank {
 }
 
 // Load 下载（自动识别 gzip 魔数 0x1f 0x8b）并解析全部 xml 型来源，按优先级保存多份数据
-// （查询时合并，见 Programs）。逐个来源拉取解析，失败或空内容的只跳过自身，其余来源照常
+// （查询时合并，见 Programs）。并发拉取解析，失败或空内容的只跳过自身，其余来源照常
 // 生效；全部来源都拿不到数据则保留旧数据。去重：进行中跳过；1 分钟内已尝试过也跳过
 // （Reload 每次都会触发 Load）。
 func (b *EPGBank) Load(urls ...string) {
@@ -109,62 +113,86 @@ func (b *EPGBank) load(force bool, urls ...string) {
 	}()
 
 	client := httpclient.NewHTTPClient(&config.Cfg, nil)
-	sets := make([]*epgDataset, 0, len(urls))
-	used := make([]string, 0, len(urls))
-	for _, u := range urls {
-		body := fetchEPGBody(client, u)
-		if body == nil {
-			continue
+	// 下载、解压和解析共同限流。按输入下标收集，完成顺序不影响优先级。
+	results := make([]*epgDataset, len(urls))
+	slots := make(chan struct{}, epgFetchConcurrency)
+	var wg sync.WaitGroup
+	for i, u := range urls {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			body, err := fetchEPGBody(client, u)
+			if err != nil {
+				logger.LogPrintf("❌ [player] EPG 来源 %d 拉取失败: %v", i+1, err)
+				return
+			}
+			ds, ok := parseEPGDataset(body)
+			if !ok {
+				logger.LogPrintf("⚠️ [player] EPG 来源 %d 无可用节目，已跳过", i+1)
+				return
+			}
+			results[i] = ds
+		})
+	}
+	wg.Wait()
+	sets := results[:0]
+	for _, ds := range results {
+		if ds != nil {
+			sets = append(sets, ds)
 		}
-		ds, ok := parseEPGDataset(body)
-		if !ok {
-			// 空 XMLTV（无节目）：不算一次成功加载，其它来源照常生效
-			logger.LogPrintf("⚠️ [player] EPG 来源无可用节目(已跳过): %s", u)
-			continue
-		}
-		sets = append(sets, ds)
-		used = append(used, u)
 	}
 	if len(sets) == 0 {
 		return
 	}
 	b.install(sets)
-	logger.LogPrintf("✅ [player] EPG 解析完成: %d 频道(%d 份来源合并), 源: %s",
-		b.preferCount(), len(sets), strings.Join(used, ", "))
+	logger.LogPrintf("✅ [player] EPG 解析完成: %d 频道（%d/%d 份来源）", b.preferCount(), len(sets), len(urls))
 }
 
-// fetchEPGBody 拉取单个 EPG URL 并返回内容（自动识别 gzip 魔数 0x1f 0x8b 解压）。
-// 失败返回 nil；XMLTV 是短拉取，加总超时兜底：源半挂时 io.ReadAll 不再无限阻塞，
-// loading 标志能按时释放，后续刷新不被永久挡住。
-func fetchEPGBody(client *http.Client, rawURL string) []byte {
-	ctx, cancel := context.WithTimeout(context.Background(), subscriptionFetchTimeout)
+const (
+	epgFetchConcurrency = 2
+	epgFetchTimeout     = 3 * time.Minute
+)
+
+// 整份 XMLTV 下载使用独立超时。单频道模板查询仍受较短的订阅超时限制。
+func fetchEPGBody(client *http.Client, rawURL string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), epgFetchTimeout)
 	defer cancel()
 	resp, err := getFollowRedirects(ctx, client, rawURL)
 	if err != nil {
-		logger.LogPrintf("❌ [player] EPG 拉取失败: %v", err)
-		return nil
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		logger.LogPrintf("❌ [player] EPG 拉取失败: HTTP %d (%s)", resp.StatusCode, rawURL)
-		return nil
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	return readEPGBody(resp.Body, 64<<20, 128<<20)
+}
+
+// 对原始响应和 gzip 解压结果都多读一个字节，避免把截断的内容当作完整节目单。
+func readEPGBody(r io.Reader, rawLimit, inflatedLimit int64) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, rawLimit+1))
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	if len(body) >= 2 && body[0] == 0x1f && body[1] == 0x8b {
-		zr, err := gzip.NewReader(bytes.NewReader(body))
-		if err != nil {
-			return nil
-		}
-		body, err = io.ReadAll(zr)
-		zr.Close()
-		if err != nil {
-			return nil
-		}
+	if int64(len(body)) > rawLimit {
+		return nil, fmt.Errorf("EPG 响应超过 %d 字节", rawLimit)
 	}
-	return body
+	if !bytes.HasPrefix(body, []byte{0x1f, 0x8b}) {
+		return body, nil
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	body, err = io.ReadAll(io.LimitReader(zr, inflatedLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > inflatedLimit {
+		return nil, fmt.Errorf("EPG 解压后超过 %d 字节", inflatedLimit)
+	}
+	return body, nil
 }
 
 func (b *EPGBank) startRefresh(interval time.Duration, urls ...string) {
@@ -236,6 +264,7 @@ type epgDataset struct {
 	byChan   map[string][]Program // channel id -> 节目
 	byName   map[string]string    // display-name / channel id -> channel id
 	normName map[string]string    // 归一化频道名 -> channel id
+	channels []xmltvChannel       // 频道元数据（XML 导出处报 channel/display-name）
 }
 
 // parseEPGDataset 解析一份 XMLTV 内容；成功解析出 ≥1 个频道返回数据与 true，
@@ -246,16 +275,13 @@ func parseEPGDataset(body []byte) (*epgDataset, bool) {
 		logger.LogPrintf("❌ [player] XMLTV 解析失败: %v", err)
 		return nil, false
 	}
-	byChan := make(map[string][]Program, len(tv.Programmes))
+	byChan := make(map[string][]Program, len(tv.Channels))
 	for _, p := range tv.Programmes {
-		title := ""
-		if len(p.Title) > 0 {
-			title = p.Title[0].Value
-		}
 		byChan[p.Channel] = append(byChan[p.Channel], Program{
 			Start: p.Start,
 			Stop:  p.Stop,
-			Title: title,
+			Title: firstXMLTVText(p.Title),
+			Desc:  firstXMLTVText(p.Desc),
 		})
 	}
 	if len(byChan) == 0 {
@@ -264,25 +290,76 @@ func parseEPGDataset(body []byte) (*epgDataset, bool) {
 	// 频道 display-name -> id 别名，便于按频道名查询（txt 订阅无 tvg-id）
 	byName := make(map[string]string, len(tv.Channels))
 	normName := make(map[string]string)
+	channels := make([]xmltvChannel, 0, len(tv.Channels))
+	seenID := make(map[string]bool, len(tv.Channels))
 	for _, c := range tv.Channels {
-		name := strings.TrimSpace(c.Name)
-		if name != "" {
+		names := make([]string, 0, len(c.Names))
+		for _, raw := range c.Names {
+			if name := strings.TrimSpace(raw); name != "" {
+				names = append(names, name)
+			}
+		}
+		if len(names) == 0 {
+			names = []string{c.ID}
+		}
+		channels = append(channels, xmltvChannel{ID: c.ID, Names: names})
+		seenID[c.ID] = true
+		for _, name := range names {
 			byName[name] = c.ID
+		}
+		if c.ID != "" {
 			byName[c.ID] = c.ID
 		}
 		// 归一化别名（去分隔符/质量后缀 4k/hd/高清 等）。订阅频道名与 EPG
 		// 频道名存在后缀变体（如 "北京卫视4K" vs "北京卫视"）时按此匹配。
 		// 多个 display-name 归一化相同（如 "CCTV4K" 与 "CCTV4"）→ 不建别名，
 		// 宁缺毋滥，避免错误匹配到无关频道。
-		if n := normalizeChannelName(name); n != "" {
+		for _, name := range names {
+			n := normalizeChannelName(name)
+			if n == "" {
+				continue
+			}
 			if prev, dup := normName[n]; dup && prev != c.ID {
-				delete(normName, n)
+				normName[n] = "" // 标记歧义，避免第三个同名频道重新占用
 			} else {
 				normName[n] = c.ID
 			}
 		}
 	}
-	return &epgDataset{byChan: byChan, byName: byName, normName: normName}, true
+	// 只有 <programme channel="..."> 没有 <channel> 定义的来源：补合成频道条目
+	for id := range byChan {
+		if !seenID[id] {
+			channels = append(channels, xmltvChannel{ID: id, Names: []string{id}})
+			seenID[id] = true
+		}
+	}
+	return &epgDataset{byChan: byChan, byName: byName, normName: normName, channels: channels}, true
+}
+
+func firstXMLTVText(items []xmltvTitle) string {
+	if len(items) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(items[0].Value)
+}
+
+// Channels 返回全部已加载 XMLTV 来源里的频道元数据副本（供 XMLTV 导出补全频道列表）。
+func (b *EPGBank) Channels() []xmltvChannel {
+	b.mu.RLock()
+	sets := append([]*epgDataset(nil), b.sets...)
+	b.mu.RUnlock()
+	seen := map[string]bool{}
+	var out []xmltvChannel
+	for _, ds := range sets {
+		for _, c := range ds.channels {
+			if c.ID == "" || seen[c.ID] {
+				continue
+			}
+			seen[c.ID] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // lookup 在**本来源内**按 channel id / display-name / 归一化名解析某频道的节目
@@ -310,6 +387,7 @@ func (ds *epgDataset) lookup(chKey string) []Program {
 func (b *EPGBank) install(sets []*epgDataset) {
 	b.mu.Lock()
 	b.sets = sets
+	b.revision++
 	b.loaded = true
 	b.haveData = true
 	b.mu.Unlock()
@@ -327,18 +405,42 @@ func (b *EPGBank) HaveData() bool {
 // display-name 查。多来源按优先级合并：逐个来源解析并收集该频道节目，同一 start 只保留
 // 靠前来源那条（避免两个来源的同档节目在界面上重影），最后按 start 排序。
 func (b *EPGBank) Programs(chKey, date string) []Program {
-	prefix := datePrefix(date)
+	return b.ProgramsAny([]string{chKey}, date)
+}
+
+// ProgramsAny 按候选键依次尝试（如 tvg-id → 频道名）查询节目；date 为空时返回全部日期。
+func (b *EPGBank) ProgramsAny(keys []string, date string) []Program {
+	keys = uniqueNonEmpty(keys)
+	if len(keys) == 0 {
+		return nil
+	}
+	return b.collectPrograms(keys, datePrefix(date))
+}
+
+// AllPrograms 返回某频道在所有已加载日期上的全部节目（XMLTV 导出用）。
+func (b *EPGBank) AllPrograms(keys ...string) []Program {
+	return b.ProgramsAny(keys, "")
+}
+
+func (b *EPGBank) collectPrograms(keys []string, prefix string) []Program {
 	b.mu.RLock()
 	sets := append([]*epgDataset(nil), b.sets...)
 	b.mu.RUnlock()
-	if len(sets) == 0 || chKey == "" {
+	if len(sets) == 0 {
 		return nil
 	}
 	var out []Program
 	var seen map[string]bool
 	for _, ds := range sets {
-		for _, p := range ds.lookup(chKey) {
-			if len(p.Start) < 8 || p.Start[:8] != prefix {
+		var list []Program
+		for _, k := range keys {
+			if l := ds.lookup(k); len(l) > 0 {
+				list = l
+				break
+			}
+		}
+		for _, p := range list {
+			if prefix != "" && (len(p.Start) < 8 || p.Start[:8] != prefix) {
 				continue
 			}
 			if seen == nil {
@@ -353,6 +455,20 @@ func (b *EPGBank) Programs(chKey, date string) []Program {
 	}
 	if len(out) > 1 {
 		sort.SliceStable(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	}
+	return out
+}
+
+func uniqueNonEmpty(vals []string) []string {
+	seen := make(map[string]bool, len(vals))
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
 	}
 	return out
 }

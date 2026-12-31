@@ -49,6 +49,7 @@ Go 程序。这些代码在不同源文件中共同构成 TV Shuttle。
   恢复采用 [MPL-2.0](https://github.com/qist/tvgate/blob/b7952c9d609620f51da781a09ac2cef706d15c1e/README.md#L345-L352)，
   许可证与上述副本相同。后续移植取自该快照，未合并中间的 MITNC 版本。以下改动及其测试保留 MPL-2.0。
   - `tasks/cron.go` 的 31 日边界修复，并补测跨日调度。
+  - `player/epg.go`、`player/handler.go` 的多源 XMLTV 拉取、别名与节目简介解析。TV Shuttle 限制并发量，并为模板源增加解压上限。
 - **原生 TCP 回看** 来自 `amorphobia/tvgate` 的 `feature/rtsp-replay`，
   起点之后依次为 `69d8ff9`、`6aeea58`、`0ac7ef7`、`8c7a31d`、`945a96f`，
   至 `ab5e51424385dd697f0b6df4f50d88d97132a5a9`。
