@@ -3,6 +3,7 @@
 """Exercise release decisions locally. No GitHub writes, credentials or network."""
 from contextlib import chdir
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -130,6 +131,20 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             publish.publish("v1.2.3", "v1.2.3", COMMIT, True, ["pkg.zip", "pkg.zip.sig"])
         gh.assert_not_called()
+
+    def test_ui_source_notices_match_lockfile(self):
+        """Detect a helper upgrade without its corresponding source and notice."""
+        pins = json.loads(Path("scripts/ui-sources.json").read_text(encoding="utf-8"))
+        packages = json.loads(Path("ui/package-lock.json").read_text(encoding="utf-8"))["packages"]
+        notices = Path("LICENSES/UI.txt").read_text(encoding="utf-8")
+        for name in pins["helpers"]:
+            with self.subTest(helper=name):
+                version = packages["node_modules/" + name]["version"]
+                package = f"{name}@{version}"
+                revision = pins["revisions"][package]
+                self.assertRegex(revision, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
+                self.assertRegex(pins["sha256"][revision], r"^[0-9a-f]{64}$")
+                self.assertIn(f"\n{package} — ", notices)
 
     def test_package_verification(self):
         with TemporaryDirectory() as tmp, chdir(tmp):

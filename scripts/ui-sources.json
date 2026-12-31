@@ -32,7 +32,7 @@
     "set-cookie-parser@2.7.3": "nfriedly/set-cookie-parser@9327acee17e8fc67e6aada84961009bc696cf02c",
     "systemjs@6.15.1": "systemjs/systemjs@240a07038fb208306daecd9ab46dac5bf41d8ffb",
     "tailwindcss@3.4.19": "tailwindlabs/tailwindcss@f38be227df384504a170409c2131ca5ca8bfe025",
-    "vite@6.4.5": "vitejs/vite@83ab40b53969349d5c4ed259313fff367bb86827",
+    "vite@6.4.6": "vitejs/vite@129b54cb423c69048f6a9b5d5766033c0173ef77",
     "zod@4.6.7": "colinhacks/zod@b500a2ee95134f81d74da7911d7378dd2853d042",
     "zustand@5.0.15": "pmndrs/zustand@2115efb9e270e73ad1d3472dfe0e0c7b8c6abcd4"
   },
@@ -56,7 +56,7 @@
     "standard-schema/standard-schema@1cf11f8cd246a7efc9ffe56df7e2b5cbd7bc17e7": "284169710ec455c7e7393fbb25af0bd1f35ca5b3be0860658dcd1f8543a566cd",
     "systemjs/systemjs@240a07038fb208306daecd9ab46dac5bf41d8ffb": "173b19552da0b7ddaf50e5919b2d3f1b2a97e9b612fda17eb4a0aa2e4815e1ef",
     "tailwindlabs/tailwindcss@f38be227df384504a170409c2131ca5ca8bfe025": "fbe39e849a6b3b8189bc616b15f99634fafc846cb4528375d1e4cf09a2db7092",
-    "vitejs/vite@83ab40b53969349d5c4ed259313fff367bb86827": "aa5b6a121c0a5a82761a92202ea1bc227284f45fa117494b6f2b7f08685f2afd",
+    "vitejs/vite@129b54cb423c69048f6a9b5d5766033c0173ef77": "0a6a86ddcd1e7e9d7f095cfbff0c9ccb7ed48b9c9cf02f23f4b600254142ae18",
     "vitejs/vite@aa1cd81a0f9b82c42f230116357ae9649c7c6b65": "db2afca94867ae38e91e2c4d83483b1920892829db2a1e2cca09aea070d8440e",
     "zloirock/core-js@486e8d62611aa2f5f2321329b0c168135bf22861": "4c37a2f00fa850dcbf0c26f5abe1169845b8a95a68927e49edd1f1f71739e899"
   }

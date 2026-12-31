@@ -158,6 +158,8 @@ server {
 
 TV Shuttle 从 TVGate 的 MPL-2.0 版本（`27ed6b2`）和原生回看分支（`ab5e514`）发展而来。感谢 TVGate 原作者及所有贡献者。本项目由独立维护者开发和发布。
 
+后续从 TVGate [v3.5.0](https://github.com/qist/tvgate/tree/b7952c9d609620f51da781a09ac2cef706d15c1e) 选择性移植了 cron 修复、节目单和台标功能。具体来源和本地改动见[快照来源](LICENSING.md#快照来源)。
+
 TV Shuttle 组合程序采用 [GNU GPL 第 3 版或后续版本](LICENSE)（`GPL-3.0-or-later`）。继承的 MPL 源文件和其中的修改继续按 [MPL-2.0](LICENSES/MPL-2.0.txt) 提供。符合 MPL 第 3.3 节条件的组合部分同时按上述 GPL 提供，接收者可选择任一许可再分发该部分。
 
 参阅[文件许可与来源](LICENSING.md)、[第三方声明](THIRD-PARTY-NOTICES)和[对应源码与重建说明](SOURCE.md)。

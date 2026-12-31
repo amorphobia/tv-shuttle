@@ -599,7 +599,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ============================================================
-vite@6.4.5 — LICENSE.md
+vite@6.4.6 — LICENSE.md
 
 # Vite core license
 Vite is released under the MIT license:

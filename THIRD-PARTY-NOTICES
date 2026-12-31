@@ -27,6 +27,8 @@ FFmpeg 源码获取及校验方法、库配置、重新链接和后处理说明�
   部分构建工具，包括 React、React Router、React Hook Form、Zod、Zustand、
   Lucide/Feather、Tailwind CSS、core-js、SystemJS、Babel 和 Vite 运行辅助代码。
   清单也包括类型包及经构建裁剪后可能未进入具体页面的模块。
+  Vite 6.4.6 的浏览器辅助代码适用 MIT 许可。[上游源码](https://github.com/vitejs/vite/tree/129b54cb423c69048f6a9b5d5766033c0173ef77)
+  及其他前端组件的固定版本与归档校验值见[前端源码清单](scripts/ui-sources.json)。
 - 容器最终层包含 Alpine Linux、ca-certificates、tzdata、Bash、Fail2Ban 及其依赖。
   各版本以镜像内 `LICENSES/Alpine-apk.txt` 的包记录为准。Android 目标使用 NDK
   外部链接，涉及的运行库取决于实际构建。
