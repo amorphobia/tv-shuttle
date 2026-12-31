@@ -44,7 +44,11 @@ Go 程序。这些代码在不同源文件中共同构成 TV Shuttle。
 
 - **TVGate** 的基线为 `qist/tvgate` 提交 `27ed6b27570437454592d8ee8548226427507df9`。
   当时的根许可证原文保存在 `LICENSES/MPL-2.0.txt`，Git blob 为
-  `d0a1fa1482eea82e19510e7920cbe3a03e41f691`。本项目没有纳入该基线后的上游换证及后续代码。
+  `d0a1fa1482eea82e19510e7920cbe3a03e41f691`。
+- **TVGate [v3.5.0](https://github.com/qist/tvgate/tree/b7952c9d609620f51da781a09ac2cef706d15c1e)**（`b7952c9d609620f51da781a09ac2cef706d15c1e`）
+  恢复采用 [MPL-2.0](https://github.com/qist/tvgate/blob/b7952c9d609620f51da781a09ac2cef706d15c1e/README.md#L345-L352)，
+  许可证与上述副本相同。后续移植取自该快照，未合并中间的 MITNC 版本。以下改动及其测试保留 MPL-2.0。
+  - `tasks/cron.go` 的 31 日边界修复，并补测跨日调度。
 - **原生 TCP 回看** 来自 `amorphobia/tvgate` 的 `feature/rtsp-replay`，
   起点之后依次为 `69d8ff9`、`6aeea58`、`0ac7ef7`、`8c7a31d`、`945a96f`，
   至 `ab5e51424385dd697f0b6df4f50d88d97132a5a9`。
