@@ -112,10 +112,10 @@ const ChannelRow = forwardRef<HTMLButtonElement, ChannelRowProps>(
        两个方向同时放，两类图都能吃到。
        lazy 是因为手机端一行上千个频道，只在可视区附近才真正取图（否则首屏上千个请求
        挤占连接池，排队失败还会被误判成加载失败）；单图失败由 ChannelLogo 内部自愈。 */
-    const logo = channel.logo ? (
+    const logo = (
       <ChannelLogo
-        src={channel.logo}
-        alt={channel.name}
+        channel={channel}
+        placeholder={<ChannelInitialBadge name={channel.name} large={isCard} />}
         lazy
         className={
           isCard
@@ -126,17 +126,6 @@ const ChannelRow = forwardRef<HTMLButtonElement, ChannelRowProps>(
         }
         imgClassName="h-full w-full object-contain opacity-95 [filter:drop-shadow(0_1px_1px_rgba(2,6,23,0.45))_drop-shadow(0_0_2px_rgba(2,6,23,0.28))]"
       />
-    ) : (
-      // 无台标：首字徽章占位（尺寸对齐台标位），列表不再是一片纯文字
-      isCard ? (
-        <span className="relative z-10 mx-auto flex h-11 w-20 shrink-0 items-center justify-center">
-          <ChannelInitialBadge name={channel.name} large />
-        </span>
-      ) : (
-        <span className="relative z-10 flex h-8 w-12 shrink-0 items-center justify-center px-0.5 md:h-9 md:w-14 md:px-1">
-          <ChannelInitialBadge name={channel.name} />
-        </span>
-      )
     );
 
     // 状态徽标（回看 / 线路数）：行式跟在名字后，卡片式钉在右上角。

@@ -39,6 +39,7 @@ import type { Locale } from "../lib/locale";
 import type { Channel, M3UMetadata, Source } from "../types/player";
 import { isLGWebOS } from "../lib/platform";
 import { findDeepLinkTarget, syncChannelDeepLink } from "../lib/player-deep-link";
+import { channelLogoUrls } from "../lib/player-logo";
 import {
   getAudioChannelMode,
   getAutoDeinterlace,
@@ -117,6 +118,7 @@ interface ServerChannelRecord {
 interface ServerChannelsEnvelope {
   list?: ServerChannelRecord[];
   epgSource?: { kind?: string; template?: string; logo?: string };
+  logoFallback?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -216,10 +218,10 @@ function channelLabelFromStreamUrl(url: string): string {
  * 线路不做别名：同一频道的线路名称完全一致（后端只聚合同名频道），画质 tag 必然相同，
  * 无法区分线路，界面统一按位次标注"线路 N"。
  */
-function buildCatalogFromServerPayload(records: ServerChannelRecord[]): { channels: Channel[]; groups: string[] } {
+function buildCatalogFromServerPayload({ list, logoFallback }: ServerChannelsEnvelope): { channels: Channel[]; groups: string[] } {
   const channels: Channel[] = [];
   const groupNames = new Set<string>();
-  for (const record of records) {
+  for (const record of list ?? []) {
     if (!record?.key || !record.name) continue;
     const lines = record.lines?.length ? record.lines : [{ key: record.key }];
     const sources = lines.map((line) => {
@@ -237,7 +239,7 @@ function buildCatalogFromServerPayload(records: ServerChannelRecord[]): { channe
       id: record.key,
       serverId: record.id,
       name: record.name,
-      logo: record.tvgLogo || undefined,
+      ...channelLogoUrls(record, logoFallback, withAccessToken),
       groups: record.group ? [record.group] : [],
       // 频道号按订阅序位从 1 编起，给用户一个可输入的台号，替代裸短哈希 id
       number: channels.length + 1,
@@ -876,7 +878,7 @@ function PlayerScreen() {
         const response = await fetch(withAccessToken("/api/player/channels"));
         if (!response.ok) throw new Error("failedToLoadPlaylist");
         const data = (await response.json()) as ServerChannelsEnvelope;
-        built = buildCatalogFromServerPayload(data.list ?? []);
+        built = buildCatalogFromServerPayload(data);
         if (built.channels.length === 0) throw new Error("emptyPlaylist");
         setEpgBackendConfig(data.epgSource ?? null);
       }

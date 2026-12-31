@@ -13,7 +13,8 @@ player:
   subscriptions: []                # 追加订阅源（可选，按序在 subscription 之后合并解析，同源去重）
   epg: ""                          # EPG 模板或固定 XMLTV 地址（xml/xml.gz）；也可写多个来源（换行/分号/逗号分隔）
   epgs: []                         # 追加 EPG 来源（可选，按序在 epg 之后参与合并，同址去重）
-  logo: ""                         # TXT 订阅的台标模板，含 {name} 占位符；M3U 自带 tvg-logo 时优先
+  logo: ""                         # 主台标模板，支持 {name} 和 {id}
+  logos: []                        # 备用台标模板，按顺序回退
   logo_dir: ""                     # 本地台标目录（如 /opt/TVLogo）：取 <频道名>.png，优先于上方模板
   update_interval: 2h              # 订阅定时刷新间隔
   ua: ""                           # 默认抓流 UA；频道行带 ua=xxx 时优先
@@ -29,7 +30,8 @@ player:
 | `subscriptions` | list | `[]` | **追加订阅源**（多源合并）：在 `subscription` 之后按序解析，同一地址只解析一次；单个源失败只跳过该源，全部失败时保留上一次的频道表。元素写法与 `subscription` 完全相同（URL / 本地路径 / 目录 / `file://` / `php://`） |
 | `epg` | string | `""` | 频道 EPG 来源。两种形态：**模板**（含 `{name}` / `{date}` 占位符，按频道逐条请求）或 **固定 XMLTV 地址**（`http(s)` 开头且不含 `{`，如 `https://xxx/epg.xml.gz`，整份节目单，`.gz` 自动解压、按频道名匹配，301/302 自动跟随）。可写**多个来源**（换行 / 分号分隔；逗号也支持，但仅当每段都像来源时才算分隔符，避免误切 URL 查询串） |
 | `epgs` | list | `[]` | **追加 EPG 来源**（多源合并）：在 `epg` 之后按序参与合并，同一地址只算一次。元素写法与 `epg` 完全相同。合并规则见「EPG 节目单 → 多来源合并」 |
-| `logo` | string | `""` | 逗号 TXT 订阅的台标模板，含 `{name}` 占位符；M3U 自带 `tvg-logo` 时优先生效 |
+| `logo` | string | `""` | 主台标模板。支持 `{name}` 和 `{id}`，可用换行或分号分隔多个模板 |
+| `logos` | string[] | `[]` | 追加在 `logo` 之后的备用模板，按顺序探测 |
 | `logo_dir` | string | `""` | 本地台标目录（如 `/opt/TVLogo`），频道台标取该目录下 `<频道名>.png`，经 `/player/logo/` 服务；优先于 `logo` 模板 |
 | `update_interval` | duration | `2h` | 订阅定时刷新间隔（如 `30m` / `2h`） |
 | `ua` | string | `""` | 默认抓流 User-Agent；频道未指定 `ua=` 时请求上游使用（部分源限制浏览器 UA） |
@@ -106,7 +108,7 @@ logo=https://logo.example.com/{name}.png
 | `名称,URL,proxy=a,b` | 频道级内联代理（逗号分隔多个），优先于组级 `proxy=` |
 | `名称,URL,referer=...,origin=...` | 频道级 Referer/Origin，优先于组级；可多个 `key=value` 组合，顺序任意 |
 | `epg=模板或地址` | 含 `{`（如 `{name}`/`{date}`）按模板逐频道请求 EPG；`http` 开头且不含 `{` 视为整份 XMLTV 地址 |
-| `logo=模板` | 台标模板，需含 `{name}` |
+| `logo=模板` | 可写多行，每行需含 `{name}` 或 `{id}` |
 
 ## 频道源协议
 
@@ -122,7 +124,7 @@ logo=https://logo.example.com/{name}.png
 |---|---|
 | `/web/player` | SPA 播放页（频道列表 / EPG / 回看 / 设置） |
 | `/pp`、`/pp/<key>` | 独立播放页入口（旧版地址保留）：直接服务播放页，**不跳转后台路径**，`/pp/<key>` 转为 `/pp#<key>` 深链 |
-| `/api/player/channels` | 频道列表 API：`{"list":[{key,name,group,scheme,tvgId,tvgName,tvgLogo,epgType}],"epgSource":{kind,template,logo}}` |
+| `/api/player/channels` | 频道列表 API：`{"list":[{key,name,group,scheme,tvgId,tvgName,tvgLogo,epgType}],"epgSource":{kind,template,logo},"logoFallback":true}`。有本地目录或模板时启用台标回退 |
 | `/api/player/epg?key=<key>&date=YYYYMMDD` | EPG 节目单 API（播放器内部用法）：频道用不透明 `key`（与 `/player/<key>` 同源）定位，服务端内部换算 tvg-id/频道名查源；`{"programs":[{from,to,title}],"name":..,"date":..}`（`from`/`to` 为 XMLTV 原样时间串）。`date` 可省略（默认今天）且容忍 `YYYY-MM-DD` / `YYYY/MM/DD` / `YYYYMMDD`；key 未登记返回 `403`，`key`/`ch` 都缺返回 `400` |
 | `/api/player/epg?ch=<频道名或tvg-id>&date=YYYYMMDD` | EPG 节目单 API（**对外标准用法**）：按频道名（或 XMLTV channel id）查询，**不要求**是本机订阅里的频道，因此可把本机当 EPG 源提供给其它播放器/系统（`name=` 为同义参数）。响应为 112114 形态：`date`（`YYYY-MM-DD`）、`channel_name`（回显查询名）、`url`（本机 Host）、`epg_data:[{title,start,end,desc}]`（时间为当天本地 `HH:MM`）。受全局 token 保护（同其它 `/api`） |
 | `/api/player/catchup?key=<key>&from=<unix秒>&to=<unix秒>` | 回看 API（基于 EPG 节目单起止时间）：时间参数用 Unix 秒，服务端换算为源侧 `playseek` 的 `YmdHis` 串，返回 `{"play":"/player/<key>/<token>"}` |
@@ -199,9 +201,18 @@ player:
 
 对含 `/PLTV/` 段的中国移动 OTT 源，回看自动将 `PLTV` 替换为 `TVOD`（时移服务器路径），如 `ott.example.com/PLTV/.../index.m3u8` → `ott.example.com/TVOD/.../index.m3u8`；源地址已含 `?` 时以 `&` 追加 `playseek` 参数。
 
-## 本地台标目录
+## 台标来源与查询
 
-配置 `logo_dir` 后（如 `/opt/TVLogo`），频道台标优先取该目录下 **`<频道名>.png`**，经 `/player/logo/` 路径对外服务；未命中时回落到 M3U `tvg-logo` 或 TXT `logo=` / `player.logo` 模板。适合将台标包放到本地、避免外链失效的场景。
+频道列表保留订阅自带的 `tvg-logo`。缺少时先找 `logo_dir` 下的同名图片，再填第一个模板。
+模板按 TXT 内嵌的多行 `logo=`、`player.logo`、`player.logos` 的顺序去重。
+`{name}` 代表频道名，`{id}` 代表 tvg-id，缺少 ID 时也用频道名。
+
+- `/api/player/logo?ch=CCTV1` 支持频道名或 tvg-id，也可用 `key=` 指定订阅频道，或写成 `/api/player/logo/CCTV1.png`。
+- 查询接口直接返回匹配的本地图片。没有本地图片时先探测频道自带的外链，再依次尝试模板，选定后以 HTTP 302 跳转。加 `&format=json` 可查看解析结果。
+- `/api/player/logos` 返回频道台标清单。查询和清单都遵守全局鉴权，清单中的链接不会附带令牌。
+
+H5 在首选台标缺失或加载失败时，如有备用来源，会向本机查询一次。只有本机接口会补上全局令牌。
+外链返回 404 或 410 时跳过该地址，403、5xx 和网络错误仅作为不确定结果，在没有确认可用的地址时兜底。
 
 ## 安卓客户端启动标记（android_autoplay）
 
@@ -268,6 +279,8 @@ player:
   epgs:                                             # 可选：追加 EPG 来源（多源合并，同址去重）
     - http://epg.51zmt.top:8000/e1.xml.gz
   logo: https://logo.example.com/{name}.png
+  logos:
+    - https://backup.example.com/{id}.png
   logo_dir: /opt/TVLogo                             # 本地台标目录：<频道名>.png，优先于 logo 模板
   update_interval: 30m
   ua: okhttp/3.8.12                                 # 部分 IPTV 源拒绝浏览器 UA 时按需设置
@@ -283,8 +296,7 @@ player:
 - 界面风格是**浏览器本地设置**（`localStorage`），与服务器配置无关；换设备/换浏览器需重新选择。
 - TXT 订阅的组级 `ua=` 作用于其后的所有频道，注意书写顺序；`ua=`（空值）可恢复 `player.ua` 默认。
 - `epg` 模板仅对逗号 TXT 订阅生效；M3U 订阅的 EPG 以头行 `x-tvg-url` 为准。`player.epg` / `player.epgs` 填**固定 XMLTV 地址**时对两种订阅都生效：与订阅内嵌 XMLTV 一起拉取、按频道合并，任一来源失效不影响其它来源（见「EPG 节目单 → 多来源合并」）。
-- `logo` 模板仅对逗号 TXT 订阅生效；M3U 订阅的台标以 `tvg-logo` 属性为准。
-- 台标是外部资源：服务端只做地址补齐（源 `tvg-logo` → 本地 `logo_dir` → `logo` 模板），不保证图床真有对应图片。订阅重载时会并发探测全部外部台标地址（限并发、单轮 10s 总预算），确认 404/410 的死链直接置空——前端立即回落首字徽章，不再逐个空等图片加载失败；403/5xx/网络错误视为不确定（可能防盗链），保留原地址。探测结论按地址缓存（命中 24h / 缺失 2h），稳态刷新零探测。
+- 订阅重载时后台探测外链，确认有效的结果缓存 24 小时，确认缺失的结果缓存 2 小时。单次台标查询的外链探测总时限为 5 秒。
 - 回看依赖源站支持 `playseek` 参数；非 `http/https` 源（udp/rtp/rtsp/php）不支持 catchup，请求会返回 `400`。
 - EPG 起止时间来自节目单，EPG 数据缺失或频道 `tvg-id` 不匹配时无法发起回看。
 - 本地台标文件名需与频道显示名完全一致（区分大小写），否则回落模板地址。

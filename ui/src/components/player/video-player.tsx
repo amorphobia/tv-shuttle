@@ -2058,12 +2058,11 @@ function VideoPlayerShell({
         )}
       >
         <PlayerSelectedGlassLayers />
-        {channel.logo && (
+        {(channel.logo || channel.logoFallback) && (
           /* 台标无论画面多矮都缩小保留、绝不隐藏——它是"正在看什么"的第一识别信息；
              加载失败可在组件内部自愈（见 channel-logo.tsx）。 */
           <ChannelLogo
-            src={channel.logo}
-            alt={channel.name}
+            channel={channel}
             imgClassName="relative z-10 h-8 w-20 object-contain drop-shadow-[0_0_14px_rgba(var(--pg-rgb-light),0.2)] md:h-14 md:w-36 [@container_video_(max-height:_320px)]:h-6 [@container_video_(max-height:_320px)]:w-16 md:[@container_video_(max-height:_320px)]:h-6 md:[@container_video_(max-height:_320px)]:w-16 [@container_video_(max-height:_220px)]:h-5 [@container_video_(max-height:_220px)]:w-12 md:[@container_video_(max-height:_220px)]:h-5 md:[@container_video_(max-height:_220px)]:w-12"
           />
         )}

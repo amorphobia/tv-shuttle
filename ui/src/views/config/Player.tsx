@@ -46,6 +46,20 @@ export function PlayerEpgLinks({ origin, auth }: EndpointProps) {
   );
 }
 
+export function PlayerLogoLinks({ origin, auth }: EndpointProps) {
+  const logo = appendGlobalToken(`${origin}/api/player/logo?ch={name}`, auth);
+  const list = appendGlobalToken(`${origin}/api/player/logos`, auth);
+  return (
+    <Field
+      label="对外台标接口和频道台标清单"
+      hint="第一行按频道名或 tvg-id 查询台标，支持 /api/player/logo/{name} 路径写法。添加 &format=json 可查看地址。第二行返回全部频道的 JSON 清单。启用全局鉴权后需要有效令牌。"
+    >
+      <Input aria-label="台标查询" className="font-mono" readOnly value={logo} onFocus={(e) => e.currentTarget.select()} />
+      <Input aria-label="台标清单" className="font-mono" readOnly value={list} onFocus={(e) => e.currentTarget.select()} />
+    </Field>
+  );
+}
+
 /** 多订阅源文本框 ↔ 列表：一行一个源；空行与首尾空白忽略。 */
 function parseSources(text: string): string[] {
   return text
@@ -60,6 +74,7 @@ export function PlayerPage() {
   const [subsText, setSubsText] = useState("");
   /** 多 EPG 来源同上（一行一个） */
   const [epgsText, setEpgsText] = useState("");
+  const [logosText, setLogosText] = useState("");
   const [notice, setNotice] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
   const [copied, setCopied] = useState(false);
   // 全局授权配置：启用 global_auth 后，/pp 与 /api/player/* 都要带令牌，
@@ -110,6 +125,7 @@ export function PlayerPage() {
     setCfg(next);
     setSubsText(next.subscriptions.join("\n"));
     setEpgsText(next.epgs.join("\n"));
+    setLogosText(next.logos.join("\n"));
   }, []);
   useEffect(() => {
     refresh();
@@ -125,7 +141,18 @@ export function PlayerPage() {
       return;
     }
     try {
-      await savePlayer({ ...cfg, subscriptions, epgs: parseSources(epgsText), subscription: cfg.subscription.trim(), epg: cfg.epg.trim(), logo: cfg.logo.trim(), logo_dir: cfg.logo_dir.trim(), update_interval: cfg.update_interval.trim(), ua: cfg.ua.trim() });
+      await savePlayer({
+        ...cfg,
+        subscriptions,
+        epgs: parseSources(epgsText),
+        logos: parseSources(logosText),
+        subscription: cfg.subscription.trim(),
+        epg: cfg.epg.trim(),
+        logo: cfg.logo.trim(),
+        logo_dir: cfg.logo_dir.trim(),
+        update_interval: cfg.update_interval.trim(),
+        ua: cfg.ua.trim(),
+      });
       setNotice({ type: "ok", msg: "配置保存成功，热加载将自动刷新" });
       setTimeout(refresh, 6500);
     } catch (e) {
@@ -249,7 +276,7 @@ export function PlayerPage() {
             />
           </Field>
           <PlayerEpgLinks origin={window.location.origin} auth={globalAuth} />
-          <Field label="台标模板（可选，M3U/txt 无 tvg-logo 时兜底）" hint="含 {name}=频道名；M3U 自带 tvg-logo 优先">
+          <Field label="台标模板（可选）" hint="用 {name} 表示频道名，{id} 表示 tvg-id。优先显示订阅自带的 tvg-logo。">
             <Input
               className="font-mono"
               value={cfg.logo}
@@ -257,7 +284,17 @@ export function PlayerPage() {
               placeholder="https://logo.&lt;your-domain&gt;/{name}.png"
             />
           </Field>
-          <Field label="本地台标目录（可选）" hint="填此目录则频道 logo 取 &lt;频道名&gt;.png（经 /player/logo/ 服务），优先于上方模板">
+          <Field label="其他台标来源（可选，每行一个模板）" hint="按顺序追加到上方模板之后。找不到台标时，服务端会继续尝试下一个来源。">
+            <textarea
+              aria-label="其他台标来源"
+              className="flex min-h-[5.5rem] w-full rounded-[var(--radius)] border border-input bg-background px-3 py-2 font-mono text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              value={logosText}
+              onChange={(e) => setLogosText(e.target.value)}
+              spellCheck={false}
+              placeholder={"https://logo.example.com/{id}.png\nhttps://backup.example.com/{name}.png"}
+            />
+          </Field>
+          <Field label="本地台标目录（可选）" hint="按频道名查找图片，如 &lt;频道名&gt;.png。本地文件优先于台标模板。">
             <Input
               className="font-mono"
               value={cfg.logo_dir}
@@ -265,6 +302,7 @@ export function PlayerPage() {
               placeholder="/opt/TVLogo"
             />
           </Field>
+          <PlayerLogoLinks origin={window.location.origin} auth={globalAuth} />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="订阅刷新间隔" hint="如 2h / 30m，留空用默认 2h；整份 XMLTV EPG（epg 填固定 xml/xml.gz URL）与此共用同一时钟，同步刷新">
               <Input value={cfg.update_interval} onChange={(e) => setCfg({ ...cfg, update_interval: e.target.value })} placeholder="2h" />

@@ -65,9 +65,10 @@ type Channel struct {
 
 // EPGSource 记录订阅携带的 EPG/台标定义（随 /api/player/channels 下发）。
 type EPGSource struct {
-	Type string `json:"kind"`     // "xml"（M3U x-tvg-url XMLTV）或 "template"（TXT 模板）
-	URL  string `json:"template"` // xml 时：XMLTV 地址；template 时：EPG 模板（{name}/{date}）
-	Logo string `json:"logo"`     // TXT 台标模板（{name}）
+	Type  string   `json:"kind"`     // "xml"（M3U x-tvg-url XMLTV）或 "template"（TXT 模板）
+	URL   string   `json:"template"` // xml 时：XMLTV 地址；template 时：EPG 模板（{name}/{date}）
+	Logo  string   `json:"logo"`     // TXT 台标模板（{name}/{id}），主来源
+	Logos []string `json:"-"`        // TXT 订阅内全部 logo= 模板（按行序）
 }
 
 // Manager 持有频道表（= 白名单）与不透明 key 映射。
@@ -89,6 +90,10 @@ type Manager struct {
 	epgURLs   []string
 	epgTpls   []string
 	epg       *EPGBank
+	// logoTpls 为对外台标接口使用的多来源模板（订阅内嵌 logo= 按序在前，配置 logo/logos 追加在后）。
+	logoTpls  []string
+	logoDir   string
+	logoCache logoQueryCache
 
 	cfg        *config.PlayerConfig
 	httpClient *http.Client
@@ -256,17 +261,7 @@ func epgSources(p config.PlayerConfig) []string {
 	for _, s := range p.Epgs {
 		raw = append(raw, splitEPGValue(s)...)
 	}
-	seen := make(map[string]bool, len(raw))
-	out := make([]string, 0, len(raw))
-	for _, s := range raw {
-		s = strings.TrimSpace(s)
-		if s == "" || seen[s] {
-			continue
-		}
-		seen[s] = true
-		out = append(out, s)
-	}
-	return out
+	return dedupeSources(raw)
 }
 
 // splitEPGValue 展开单个 EPG 配置项：换行/分号始终是分隔符；逗号按"每段都像来源"判定
@@ -312,6 +307,57 @@ func splitEPGValue(v string) []string {
 func looksLikeEPGSource(s string) bool {
 	s = strings.TrimSpace(s)
 	return strings.HasPrefix(s, "http") || strings.Contains(s, "{")
+}
+
+// logoSources 把配置里的台标模板展开为有序来源列表（支持多台标来源）：
+// player.logo 支持换行/分号分隔（逗号仅当每段都像来源时才算分隔符），
+// player.logos 逐项追加，去重保序。
+func logoSources(p config.PlayerConfig) []string {
+	return logoSourcesWithInline(p, nil)
+}
+
+// logoSourcesWithInline 订阅内嵌 logo= 模板（可多个）优先于配置 player.logo / player.logos。
+func logoSourcesWithInline(p config.PlayerConfig, inline []string) []string {
+	raw := make([]string, 0, len(inline)+len(p.Logos)+2)
+	for _, s := range inline {
+		raw = append(raw, splitEPGValue(s)...)
+	}
+	raw = append(raw, splitEPGValue(p.Logo)...)
+	for _, s := range p.Logos {
+		raw = append(raw, splitEPGValue(s)...)
+	}
+	return dedupeSources(raw)
+}
+
+func dedupeSources(raw []string) []string {
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, s := range raw {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+// fillLogoTemplate 填充台标模板占位符：{name} 为频道名，{id} 为 tvg-id（空则回落频道名）。
+func fillLogoTemplate(tpl, name, id string) string {
+	if strings.TrimSpace(id) == "" {
+		id = name
+	}
+	// 路径和查询串分别转义，以免频道名中的 + 或 & 改变查询参数。
+	path, query, hasQuery := strings.Cut(tpl, "?")
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(name))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(id))
+	if !hasQuery {
+		return path
+	}
+	query = strings.ReplaceAll(query, "{name}", url.QueryEscape(name))
+	query = strings.ReplaceAll(query, "{id}", url.QueryEscape(id))
+	return path + "?" + query
 }
 
 // classifyEPGSource 判定单个 EPG 来源类型：含 { 占位符 → template（按频道逐条请求）；
@@ -406,12 +452,15 @@ func (m *Manager) Reload() {
 		logger.LogPrintf("❌ [player] 全部订阅源拉取失败: %s", strings.Join(sources, ", "))
 		return
 	}
-	// 多文件（目录订阅）：逐文件独立识别格式解析后合并；EPG/台标取第一个非空来源
+	// 多文件（目录订阅）：逐文件独立识别格式解析后合并；EPG/台标取第一个非空来源，
+	// 同时收集所有文件内嵌的 logo= 模板（多来源，对外台标接口合并回退）
 	var chans []*Channel
 	epgSrc := EPGSource{Type: "none"}
+	var inlineLogos []string
 	for _, f := range files {
 		cs, es := parseSubscription(f.content, f.name)
 		chans = append(chans, cs...)
+		inlineLogos = append(inlineLogos, es.Logos...)
 		if epgSrc.Type == "none" && es.Type != "none" {
 			epgSrc = es
 		}
@@ -450,10 +499,13 @@ func (m *Manager) Reload() {
 	if len(srcList) > 0 {
 		mainSrc = EPGSource{Type: srcList[0].Type, URL: srcList[0].URL, Logo: epgSrc.Logo}
 	}
-	// 台标模板：内容内嵌 `logo=...`（txt）优先，否则用配置 `player.logo`；M3U/txt 的频道 logo 为空时兜底填充
-	logoTpl := epgSrc.Logo
-	if logoTpl == "" {
-		logoTpl = p.Logo
+	// 台标模板：内容内嵌 `logo=...`（txt）优先，否则用配置 `player.logo`；M3U/txt 的频道 logo 为空时兜底填充。
+	// 多来源（player.logo 多值 / player.logos）按序保留：频道填充取第一个，
+	// 对外台标接口会按序探测，当前来源缺失时自动回退到下一个。
+	logoTpls := logoSourcesWithInline(p, inlineLogos)
+	var logoTpl string
+	if len(logoTpls) > 0 {
+		logoTpl = logoTpls[0]
 	}
 	// 台标填充：本地 logo_dir 优先（<频道名>.png 等），否则用模板 logoTpl；M3U/txt 已有 tvg-logo 则不覆盖
 	logoDir := p.LogoDir
@@ -483,7 +535,7 @@ func (m *Manager) Reload() {
 			}
 		}
 		if c.TVGLogo == "" && logoTpl != "" {
-			c.TVGLogo = fillTemplate(logoTpl, "name", c.Name)
+			c.TVGLogo = fillLogoTemplate(logoTpl, c.Name, c.TVGID)
 		}
 		newCh[c.Key] = c
 		newByURL[c.RawURL] = c.Key
@@ -507,6 +559,8 @@ func (m *Manager) Reload() {
 	m.epgSource = mainSrc
 	m.epgURLs = xmlURLs
 	m.epgTpls = tplURLs
+	m.logoTpls = logoTpls
+	m.logoDir = logoDir
 	m.mu.Unlock()
 
 	// 记账：本次 player 段已真正应用（供 NotifyPlayerConfigChanged 判定"变了没"）
@@ -766,11 +820,6 @@ func docroot() string {
 	return "."
 }
 
-// fillTemplate 把模板里的 {key} 占位符替换为值（URL 安全编码）。
-func fillTemplate(tpl, key, value string) string {
-	return strings.ReplaceAll(tpl, "{"+key+"}", url.PathEscape(value))
-}
-
 // logoIndex 一次扫描 logoDir 建立文件名索引；目录未配置/不可读返回 nil。
 func logoIndex(dir string) map[string]bool {
 	if dir == "" {
@@ -782,16 +831,18 @@ func logoIndex(dir string) map[string]bool {
 	}
 	idx := make(map[string]bool, len(ents))
 	for _, e := range ents {
-		if !e.IsDir() {
+		if e.Type().IsRegular() {
 			idx[e.Name()] = true
 		}
 	}
 	return idx
 }
 
+var logoExtensions = []string{".png", ".jpg", ".jpeg", ".webp", ".gif"}
+
 // logoFromIndex 在索引里查找 <频道名>.<图片扩展>；找到返回 URL 转义的文件名，否则空。
 func logoFromIndex(idx map[string]bool, name string) string {
-	for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp", ".gif"} {
+	for _, ext := range logoExtensions {
 		base := name + ext
 		if idx[base] {
 			return url.PathEscape(base)
@@ -871,6 +922,20 @@ func (m *Manager) EPGTemplates() []string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return append([]string(nil), m.epgTpls...)
+}
+
+// LogoTemplates 返回对外台标接口使用的多来源模板（订阅内嵌 logo= + 配置 logo/logos）。
+func (m *Manager) LogoTemplates() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return append([]string(nil), m.logoTpls...)
+}
+
+// HasLogoFallback 仅在有台标来源时让前端尝试回退，避免空台标触发无效请求。
+func (m *Manager) HasLogoFallback() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.logoTpls) != 0 || m.logoDir != ""
 }
 
 func (m *Manager) EPG() *EPGBank {

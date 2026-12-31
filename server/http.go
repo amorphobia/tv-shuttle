@@ -358,6 +358,9 @@ func RegisterJXAndProxyMux(mux *http.ServeMux, cfg *config.Config) {
 		mux.Handle("/api/player/epg.xml", SecurityHeaders(http.HandlerFunc(ph.ServeEPGXML)))
 		mux.Handle("/api/player/epg.xml.gz", SecurityHeaders(http.HandlerFunc(ph.ServeEPGXML)))
 		mux.Handle("/api/player/catchup", SecurityHeaders(http.HandlerFunc(ph.ServeCatchup)))
+		mux.Handle("/api/player/logo", SecurityHeaders(http.HandlerFunc(ph.ServeLogo)))
+		mux.Handle("/api/player/logo/", SecurityHeaders(http.HandlerFunc(ph.ServeLogoPath)))
+		mux.Handle("/api/player/logos", SecurityHeaders(http.HandlerFunc(ph.ServeLogos)))
 		mux.Handle("/player/", SecurityHeaders(http.HandlerFunc(ph.ServePull)))
 		// 旧版 /pp/ 独立播放页：直接服务 SPA 播放器（不跳转后台路径，
 		// 避免 Location 头泄露隐藏的 web.path）；页面资源走 /pp/assets/

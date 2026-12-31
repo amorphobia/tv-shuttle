@@ -23,6 +23,8 @@ export interface Channel {
   /** 服务端稳定频道 id（多线路聚合后仍不变）；深链兜底匹配用，界面不展示。 */
   serverId?: string;
   logo?: string;
+  /** H5 台标加载失败或缺失时使用的同源查询地址，可能含访问令牌。 */
+  logoFallback?: string;
   /** 频道号（订阅列表中的序位，1 起）。用于界面展示，替代裸 id 短哈希。 */
   number?: number;
   /**

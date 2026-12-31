@@ -216,8 +216,9 @@ func (h *Handler) ServeChannels(w http.ResponseWriter, r *http.Request) {
 		chans = []*Channel{}
 	}
 	writeJSON(w, map[string]interface{}{
-		"list":      chans,
-		"epgSource": h.mgr.EPGSource(),
+		"list":         chans,
+		"epgSource":    h.mgr.EPGSource(),
+		"logoFallback": h.mgr.HasLogoFallback(),
 	})
 }
 

@@ -1,20 +1,11 @@
-/**
- * 频道台标（列表行 / 播放浮层共用）。
- *
- * 为什么不直接在 <img onError> 里写内联 display:none：
- * React 复用的同一个 <img> 元素在切台时只换 src，内联样式不会被清掉——
- * 一次瞬时失败（弱网、首屏上千个请求挤占连接）就让台标**永久隐藏**，
- * 切台/换台标都不恢复，必须刷新页面。这里把失败态交给 React：
- * src 变化即重置；失败先按退避重试 1 次，仍失败才收起整块（不留空壳深色底）。
- */
-import { useEffect, useRef, useState } from "react";
-
-/** 失败后退避重试间隔（毫秒）：只重试一次，避免弱网下反复打请求。 */
-const RETRY_DELAY_MS = 1500;
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { channelLogoAttempts } from "../../lib/player-logo";
+import type { Channel } from "../../types/player";
 
 interface ChannelLogoProps {
-  src: string;
-  alt: string;
+  channel: Pick<Channel, "name" | "logo" | "logoFallback">;
+  /** 两个地址都不可用时，列表显示首字徽章，浮层收起图片。 */
+  placeholder?: ReactNode;
   /** 台标底盘容器类（列表里是深色底）；省略则只渲染 <img>（浮层用）。 */
   className?: string;
   /** <img> 自身类。 */
@@ -23,41 +14,37 @@ interface ChannelLogoProps {
   lazy?: boolean;
 }
 
-export function ChannelLogo({ src, alt, className, imgClassName, lazy }: ChannelLogoProps) {
+/** 切台或更新台标地址时重置失败状态，避免沿用上一张图的加载进度。 */
+export function ChannelLogo(props: ChannelLogoProps) {
+  const urls = channelLogoAttempts(props.channel);
+  return <LogoImage key={JSON.stringify(urls)} urls={urls} {...props} />;
+}
+
+function LogoImage({ channel, urls, placeholder, className, imgClassName, lazy }: ChannelLogoProps & { urls: string[] }) {
   const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
   const timerRef = useRef(0);
-
-  // 换台标（src 变）或组件重挂载：清掉上一张的失败态
-  useEffect(() => {
-    setFailed(false);
-    setAttempt(0);
-    return () => window.clearTimeout(timerRef.current);
-  }, [src]);
-
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+  const src = urls[attempt];
   const handleError = () => {
-    if (attempt < 1) {
+    if (src === urls[attempt + 1]) {
       window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => setAttempt((value) => value + 1), RETRY_DELAY_MS);
-      return;
+      timerRef.current = window.setTimeout(() => setAttempt(attempt + 1), 1500);
+    } else {
+      setAttempt(attempt + 1);
     }
-    setFailed(true);
   };
-
-  if (failed) return null;
-
-  const image = (
+  const image = src ? (
     <img
       key={attempt}
       src={src}
-      alt={alt}
+      alt={channel.name}
       referrerPolicy="no-referrer"
       loading={lazy ? "lazy" : undefined}
       decoding="async"
       className={imgClassName}
       onError={handleError}
     />
-  );
+  ) : placeholder ?? null;
 
   if (!className) return image;
   return <div className={className}>{image}</div>;

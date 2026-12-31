@@ -88,7 +88,11 @@ func getLogoProbeClient() *http.Client {
 // 用 GET + Range 取 1 字节而非 HEAD：部分图床不支持 HEAD（405/行为不一致），
 // 忽略 Range 回 200 也不影响判定。
 func probeLogoExists(client *http.Client, ua, rawURL string) (exists bool, decided bool) {
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	return probeLogoExistsContext(context.Background(), client, ua, rawURL)
+}
+
+func probeLogoExistsContext(ctx context.Context, client *http.Client, ua, rawURL string) (exists bool, decided bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return true, false
 	}
@@ -218,9 +222,15 @@ func (m *Manager) probeAndPrune(pending []string, ua string) {
 	}
 	m.mu.Lock()
 	cleared := 0
-	for _, c := range m.order {
+	for i, c := range m.order {
 		if dead[c.TVGLogo] {
-			c.TVGLogo = ""
+			// 已经发给台标、频道列表等请求的指针可能仍在读取，替换而不修改旧对象。
+			updated := *c
+			updated.TVGLogo = ""
+			m.order[i] = &updated
+			if m.channels[c.Key] == c {
+				m.channels[c.Key] = &updated
+			}
 			cleared++
 		}
 	}
