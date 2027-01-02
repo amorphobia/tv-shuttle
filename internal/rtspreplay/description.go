@@ -38,7 +38,7 @@ func routeMarker(path string) string {
 	return ""
 }
 
-func parsePresentation(final *base.URL, res *base.Response, seek string) (*presentation, error) {
+func parsePresentation(final *base.URL, res *base.Response, seek string, gap *clockGap) (*presentation, error) {
 	ct := res.Header["Content-Type"]
 	if len(ct) != 1 {
 		return nil, errors.New("invalid DESCRIBE content type")
@@ -82,7 +82,7 @@ func parsePresentation(final *base.URL, res *base.Response, seek string) (*prese
 		missed := false
 		for _, attr := range slices.Concat(desc.Attributes, media.Attributes) {
 			if attr.Key == "range" {
-				requested, err := coveredClock(attr.Value, seek)
+				requested, err := coveredClock(attr.Value, seek, gap)
 				if errors.Is(err, errClockCoverage) {
 					// Still reject malformed ranges and foreign control URLs first.
 					missed = true
@@ -125,7 +125,7 @@ func parsePresentation(final *base.URL, res *base.Response, seek string) (*prese
 
 // coveredClock returns the requested interval in UTC only for a clock range
 // that covers it. A relative range does not establish a wall-clock position.
-func coveredClock(value, seek string) (*headers.RangeUTC, error) {
+func coveredClock(value, seek string, gap *clockGap) (*headers.RangeUTC, error) {
 	unit, bounds, _ := strings.Cut(value, "=")
 	if !strings.EqualFold(strings.TrimSpace(unit), "clock") {
 		return nil, nil
@@ -139,6 +139,7 @@ func coveredClock(value, seek string) (*headers.RangeUTC, error) {
 	if !ok || err != nil || (window.End != nil && !window.End.After(window.Start)) {
 		return nil, errInvalidClock
 	}
+	gap.observe(window, start, end)
 	if start.Before(window.Start) || (window.End != nil && end.After(*window.End)) {
 		return nil, errClockCoverage
 	}

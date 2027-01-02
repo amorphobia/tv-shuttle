@@ -23,12 +23,14 @@ const replayWriteTimeout = 10 * time.Second
 // ReplayHandler is mounted behind globalAuth. Only the selected time interval
 // reaches the private source. Never forward the HTTP query or join a live Hub.
 func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
+	var groups replayGroups
 	client := rtspreplay.Client{
 		FirstMediaTimeout: cfg.FirstMediaTimeout,
 		RedirectHosts:     cfg.RedirectHosts,
 		RedirectAllowed:   cfg.RedirectAllowed,
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
+		stats := replayStats{start: time.Now()}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -59,6 +61,7 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 
 		id := rand.Text()
 		active := time.Now()
+		stats.group = groups.group(alias, seek, active)
 		monitor.ActiveClients.Register(id, &monitor.ClientConnection{
 			IP: monitor.GetClientIP(r), URL: r.URL.Path, UserAgent: r.UserAgent(),
 			ConnectionType: "RTSP", ConnectedAt: active, LastActive: active,
@@ -69,6 +72,7 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 		started := false
 		firstFlush := "na"
 		diag, err := client.PlayWithDiagnostics(r.Context(), source, seek, func(data []byte) error {
+			stats.received(len(data))
 			if !started {
 				w.Header().Set("Content-Type", "video/mp2t")
 				started = true
@@ -103,8 +107,8 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 		// describes what we attempted, not what reached the player.
 		httpStatus := "na"
 		defer func() {
-			logger.LogPrintf("event=rtsp_replay_end id=%s http=%s first_flush=%s %s",
-				id, httpStatus, firstFlush, diag)
+			logger.LogPrintf("event=rtsp_replay_end id=%s http=%s first_flush=%s %s %s",
+				id, httpStatus, firstFlush, diag, stats)
 		}()
 		if started {
 			httpStatus = "200"

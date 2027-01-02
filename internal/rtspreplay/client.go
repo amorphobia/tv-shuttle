@@ -71,7 +71,7 @@ func (c Client) play(ctx context.Context, source, seek string, d *Diagnostics, w
 			d.reason = "redirect_loop"
 			return errors.New("RTSP redirect loop or limit exceeded")
 		}
-		d.beginHop()
+		d.beginHop(target, len(visited))
 		visited[target.String()] = true
 		redirect, err := c.attempt(ctx, target, seek, d, write)
 		if ctx.Err() != nil {
@@ -100,6 +100,7 @@ func (c Client) attempt(ctx context.Context, target *base.URL, seek string, d *D
 	dialCtx, cancel := context.WithTimeout(ctx, c.Timeout)
 	nc, err := c.DialContext(dialCtx, "tcp", address(target))
 	cancel()
+	d.stats.dial.finish()
 	if err != nil {
 		d.reason = ioReason(ctx, err, "dial_failed")
 		return nil, errors.New("RTSP dial failed")
@@ -132,7 +133,7 @@ func (c Client) attempt(ctx context.Context, target *base.URL, seek string, d *D
 		return desc, nil
 	}
 	d.stage = "sdp"
-	p, err := parsePresentation(target, desc, seek)
+	p, err := parsePresentation(target, desc, seek, &d.stats.gap)
 	if err != nil {
 		d.descriptionFailure(err)
 		return nil, err
@@ -167,7 +168,7 @@ func (c Client) attempt(ctx context.Context, target *base.URL, seek string, d *D
 		return nil, err
 	}
 	for _, value := range play.Header["Range"] {
-		if _, err := coveredClock(value, seek); err != nil {
+		if _, err := coveredClock(value, seek, &d.stats.gap); err != nil {
 			d.descriptionFailure(err)
 			return nil, err
 		}

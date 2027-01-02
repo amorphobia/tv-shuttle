@@ -38,7 +38,7 @@ func TestReplayTCPLiveWindowMiss(t *testing.T) {
 			if tc.root != "" {
 				res.Header["Content-Base"] = base.HeaderValue{tc.root}
 			}
-			_, err = parsePresentation(final, res, sdpSeek)
+			_, err = parsePresentation(final, res, sdpSeek, &clockGap{})
 			if err == nil || errors.Is(err, errLiveWindowMiss) != tc.liveMiss {
 				t.Fatalf("wrong LIVE window classification: %v", err)
 			}
@@ -67,7 +67,7 @@ func sdpControls(t *testing.T, contentBase, lines string) (*base.URL, *base.URL,
 	if contentBase != "" {
 		res.Header["Content-Base"] = base.HeaderValue{contentBase}
 	}
-	p, err := parsePresentation(final, res, sdpSeek)
+	p, err := parsePresentation(final, res, sdpSeek, &clockGap{})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -151,6 +151,25 @@ func TestReplayTCPClockWindow(t *testing.T) {
 	}
 }
 
+func TestReplayTCPClockGaps(t *testing.T) {
+	var gap clockGap
+	// NPT alone supplies no clock. Covered and unmeasured cannot both be 0.
+	if _, err := coveredClock("npt=0-3540", sdpSeek, &gap); err != nil || gap.checked {
+		t.Fatal("unexpected absolute window")
+	}
+	if _, err := coveredClock("clock=20261218T230100Z-", sdpSeek, &gap); err != nil || !gap.checked || gap.head != 0 || gap.tail != 0 {
+		t.Fatal("open window should cover the interval")
+	}
+	for _, clock := range []string{"clock=20261218T230101.500Z-", "clock=20261218T230101Z-20261218T235953Z"} {
+		if _, err := coveredClock(clock, sdpSeek, &gap); !errors.Is(err, errClockCoverage) {
+			t.Fatal("partial clock accepted")
+		}
+	}
+	if gap.head != 2 || gap.tail != 7 {
+		t.Fatalf("want largest per-edge gaps rounded up, got %+v", gap)
+	}
+}
+
 func TestReplayTCPLiveClock(t *testing.T) {
 	const live = sdpOrigin + "/LIVE/id?playseek=" + sdpSeek
 	const wide = "a=range:clock=20261218T220000Z-20261219T020000Z\r\n"
@@ -188,7 +207,7 @@ func TestReplayTCPLiveClock(t *testing.T) {
 			if tc.contentBase != "" {
 				res.Header["Content-Base"] = base.HeaderValue{tc.contentBase}
 			}
-			p, err := parsePresentation(final, res, sdpSeek)
+			p, err := parsePresentation(final, res, sdpSeek, &clockGap{})
 			if (err != nil) != tc.invalid {
 				t.Fatalf("want invalid=%t, got %v", tc.invalid, err)
 			}

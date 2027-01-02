@@ -54,8 +54,13 @@ func captureReplaySummaries(t *testing.T) func(int) []map[string]string {
 					fields[key] = value
 				}
 			}
-			if fields["id"] == "" || fields["id"] == "na" {
-				t.Error("missing replay request ID")
+			for _, key := range []string{"id", "group"} {
+				if fields[key] == "" || fields[key] == "na" {
+					t.Errorf("missing %s", key)
+				}
+			}
+			if n, err := strconv.Atoi(fields["duration_ms"]); err != nil || n < 0 {
+				t.Error("missing or invalid session duration")
 			}
 			summaries = append(summaries, fields)
 		}
@@ -100,7 +105,7 @@ func TestReplayTCPDiagnosticsCancelBeforeMedia(t *testing.T) {
 	if w.Body.Len() != 0 || w.Flushed {
 		t.Fatal("unexpected HTTP output after cancellation")
 	}
-	checkReplayFields(t, read(1)[0], "http=na stage=describe reason=client_cancel options_status=200 describe_status=none setup_status=na play_status=na first_flush=na")
+	checkReplayFields(t, read(1)[0], "http=na stage=describe reason=client_cancel options_status=200 describe_status=none setup_status=na play_status=na first_flush=na setup_ms=na first_ts_ms=na media_bytes=0")
 }
 
 func TestReplayTCPDiagnosticsIsolation(t *testing.T) {
@@ -149,14 +154,17 @@ func TestReplayTCPDiagnosticsIsolation(t *testing.T) {
 	s.CloseClientConnections()
 	s.Close()
 	rows := read(2)
-	if rows[0]["id"] == rows[1]["id"] {
-		t.Fatal("concurrent requests reused the same replay ID")
+	if rows[0]["id"] == rows[1]["id"] || rows[0]["group"] != rows[1]["group"] {
+		t.Fatal("same interval should share only the diagnostic group")
 	}
 	for _, row := range rows {
-		checkReplayFields(t, row, "http=200 stage=media options_status=200 describe_status=200 setup_status=200 play_status=200 first_flush=ok")
+		checkReplayFields(t, row, "http=200 stage=media options_status=200 describe_status=200 setup_status=200 play_status=200 first_flush=ok redirects=2")
+		if ms, err := strconv.Atoi(row["first_ts_ms"]); err != nil || ms < 0 {
+			t.Error("missing or invalid first TS latency")
+		}
 	}
-	checkReplayFields(t, rows[0], "reason=upstream_eof transport=mp2t_tcp")
-	checkReplayFields(t, rows[1], "reason=client_cancel transport=rtp_avp_tcp")
+	checkReplayFields(t, rows[0], "group_seq=1 reason=upstream_eof transport=mp2t_tcp media_bytes=2632")
+	checkReplayFields(t, rows[1], "group_seq=2 reason=client_cancel transport=rtp_avp_tcp media_bytes=1316")
 }
 
 func TestReplayTCPDiagnosticsStartup(t *testing.T) {
@@ -164,8 +172,8 @@ func TestReplayTCPDiagnosticsStartup(t *testing.T) {
 		name, fields string
 		status       int
 	}{
-		{"window", "stage=sdp reason=live_window_miss setup_status=na transport=na play_status=na", 502},
-		{"reject", "stage=setup reason=rtsp_status setup_status=461 play_status=na", 502},
+		{"window", "stage=sdp reason=live_window_miss redirects=1 node=LIVE missing_head_s=3 missing_tail_s=7 setup_status=na transport=na play_status=na", 502},
+		{"reject", "stage=setup reason=rtsp_status node=FSWTVOD setup_status=461 play_status=na", 502},
 		{"udp", "stage=setup reason=unsupported_transport setup_status=200 transport=udp play_status=na", 502},
 		{"invalid_media", "stage=first_media reason=first_media_timeout setup_status=200 transport=mp2t_rtp_tcp play_status=200", 504},
 	} {
@@ -208,7 +216,7 @@ func TestReplayTCPDiagnosticsStartup(t *testing.T) {
 			}
 			s.Close()
 			row := read(1)[0]
-			checkReplayFields(t, row, "http="+strconv.Itoa(tc.status)+" first_flush=na")
+			checkReplayFields(t, row, "http="+strconv.Itoa(tc.status)+" first_ts_ms=na first_flush=na media_bytes=0")
 			checkReplayFields(t, row, tc.fields)
 		})
 	}
@@ -251,7 +259,7 @@ func TestReplayTCPDiagnosticsDownstream(t *testing.T) {
 				t.Fatal("handler did not exit after downstream failure")
 			}
 			row := read(1)[0]
-			checkReplayFields(t, row, "http=200 stage=downstream reason=downstream_write")
+			checkReplayFields(t, row, "http=200 stage=downstream reason=downstream_write media_bytes=1316")
 			if w.failWrite {
 				checkReplayFields(t, row, "first_flush=na")
 			} else {

@@ -17,15 +17,18 @@ import (
 type Diagnostics struct {
 	stage, reason, transport       string
 	options, describe, setup, play operation
+	stats                          hopStats
 }
 
 // Reset the previous hop's responses before dialing a redirected target.
-func (d *Diagnostics) beginHop() {
+func (d *Diagnostics) beginHop(target *base.URL, redirects int) {
 	*d = Diagnostics{stage: "dial", transport: "na"}
+	d.stats.begin(target, redirects)
 }
 
 type operation struct {
 	status string
+	timing stageTiming
 }
 
 // Only methods sent during the handshake have their own status. Keepalives
@@ -45,10 +48,12 @@ func (d *Diagnostics) beginControl(method base.Method) *operation {
 		d.stage, op = "control", &operation{}
 	}
 	op.status = "none"
+	op.timing.begin()
 	return op
 }
 
 func (op *operation) finish(res *base.Response) {
+	op.timing.finish()
 	if res == nil {
 		return
 	}
@@ -139,6 +144,6 @@ func (d *Diagnostics) descriptionFailure(err error) {
 
 // String is the sole serialization boundary for RTSP diagnostics.
 func (d Diagnostics) String() string {
-	return fmt.Sprintf("stage=%s reason=%s options_status=%s describe_status=%s setup_status=%s transport=%s play_status=%s",
-		d.stage, d.reason, d.options.response(), d.describe.response(), d.setup.response(), d.transport, d.play.response())
+	return fmt.Sprintf("stage=%s reason=%s options_status=%s describe_status=%s setup_status=%s transport=%s play_status=%s %s",
+		d.stage, d.reason, d.options.response(), d.describe.response(), d.setup.response(), d.transport, d.play.response(), d.statistics())
 }

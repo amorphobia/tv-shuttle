@@ -69,7 +69,7 @@ func TestReplayTCPRedirectNetworkRules(t *testing.T) {
 		if control == "" {
 			res.Header["Content-Base"] = base.HeaderValue{other}
 		}
-		if _, err := parsePresentation(final, res, sdpSeek); err == nil {
+		if _, err := parsePresentation(final, res, sdpSeek, &clockGap{}); err == nil {
 			t.Error("redirect rule extended to a cross-origin control target")
 		}
 	}
