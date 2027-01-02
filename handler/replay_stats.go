@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// One HTTP request, including all its upstream hops. Only the random group ID
-// and ordinal cross the logging boundary, never the group's lookup key.
+// One HTTP request, including all its upstream hops. Never log the group's
+// lookup key or absolute creation time.
 type replayStats struct {
 	start      time.Time
 	group      replayGroup
@@ -29,6 +29,6 @@ func (s replayStats) String() string {
 	if s.mediaBytes > 0 {
 		first = strconv.FormatInt(s.firstTS.Milliseconds(), 10)
 	}
-	return fmt.Sprintf("group=%s group_seq=%d duration_ms=%d first_ts_ms=%s media_bytes=%d",
-		s.group.id, s.group.seq, time.Since(s.start).Milliseconds(), first, s.mediaBytes)
+	return fmt.Sprintf("group=%s group_seq=%d group_elapsed_ms=%d duration_ms=%d first_ts_ms=%s media_bytes=%d",
+		s.group.id, s.group.seq, s.group.elapsed.Milliseconds(), time.Since(s.start).Milliseconds(), first, s.mediaBytes)
 }

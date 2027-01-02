@@ -33,12 +33,15 @@ func TestReplayTCPDiagnosticStages(t *testing.T) {
 		{"bad_profile", "stage=setup reason=unsupported_transport transport=other play_status=na"},
 		{"multiple_profiles", "stage=setup reason=unsupported_transport transport=other play_status=na"},
 		{"play_rejected", "stage=play reason=rtsp_status play_status=454"},
-		{"play_range", "stage=play reason=clock_window_miss play_status=200 missing_head_s=3540 missing_tail_s=0"},
-		{"early_eof", "stage=first_media reason=upstream_eof play_status=200"},
-		{"idle", "stage=media reason=media_idle_timeout"},
+		{"play_range", "stage=play reason=clock_window_miss play_status=200 missing_head_s=3540 missing_tail_s=0 invalid_before_first_ts=na"},
+		{"early_eof", "stage=first_media reason=upstream_eof play_status=200 invalid_before_first_ts=false"},
+		{"idle", "stage=media reason=media_idle_timeout keepalive_status=na"},
 		{"cancel_during_cleanup", "stage=media reason=media_idle_timeout"},
-		{"keepalive", "stage=keepalive reason=keepalive_unanswered"},
-		{"keepalive_rejected", "stage=keepalive reason=rtsp_status play_status=200"},
+		{"keepalive", "stage=keepalive reason=keepalive_unanswered keepalive_status=none"},
+		{"keepalive_rejected", "stage=keepalive reason=rtsp_status keepalive_status=454 options_status=200 play_status=200"},
+		{"keepalive_options", "stage=keepalive reason=rtsp_status keepalive_status=454 options_status=200 play_status=200"},
+		{"keepalive_ok", "stage=media reason=client_cancel keepalive_status=200 options_status=200 play_status=200"},
+		{"keepalive_lost", "stage=keepalive reason=keepalive_unanswered keepalive_status=none options_status=200 play_status=200"},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -100,6 +103,7 @@ func TestReplayTCPDiagnosticStages(t *testing.T) {
 func diagnosticPeer(t *testing.T, peer net.Conn, scenario string, hop int, cancel context.CancelFunc) {
 	defer peer.Close()
 	wire := conn.NewConn(bufio.NewReader(peer), peer)
+	pings := 0
 	for {
 		req, err := wire.ReadRequest()
 		if err != nil || req.Method == base.Teardown {
@@ -109,13 +113,17 @@ func diagnosticPeer(t *testing.T, peer net.Conn, scenario string, hop int, cance
 			cancel()
 			continue
 		}
-		if string(req.Method) == scenario || hop == 2 || (req.Method == base.GetParameter && scenario == "keepalive") {
+		if string(req.Method) == scenario || hop == 2 {
 			continue
 		}
 		res := &base.Response{StatusCode: 200, Header: base.Header{"CSeq": req.Header["CSeq"]}}
 		switch req.Method {
 		case base.Options:
-			res.Header["Public"] = base.HeaderValue{"GET_PARAMETER"}
+			if scenario != "keepalive_options" {
+				res.Header["Public"] = base.HeaderValue{"GET_PARAMETER"}
+			} else if req.Header["Session"] != nil {
+				res.StatusCode, res.StatusMessage = 454, "fixture-secret"
+			}
 		case base.Describe:
 			res.Header["Content-Type"] = base.HeaderValue{"application/sdp"}
 			res.Body = []byte("v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=fixture-secret\r\nt=0 0\r\n" + sdpVideo)
@@ -152,11 +160,21 @@ func diagnosticPeer(t *testing.T, peer net.Conn, scenario string, hop int, cance
 				res.Header["Range"] = base.HeaderValue{"clock=20261219T010000Z-"}
 			}
 		case base.GetParameter:
-			res.StatusCode = 454
+			pings++
+			if scenario == "keepalive" || (scenario == "keepalive_lost" && pings > 1) {
+				continue
+			}
+			if scenario == "keepalive_rejected" {
+				res.StatusCode, res.StatusMessage = 454, "fixture-secret"
+			}
 		}
 		if err := wire.WriteResponse(res); err != nil {
 			t.Error(err)
 			return
+		}
+		if req.Method == base.GetParameter && scenario == "keepalive_ok" {
+			time.Sleep(20 * time.Millisecond)
+			cancel()
 		}
 		if req.Method == base.Play {
 			if scenario == "early_eof" {

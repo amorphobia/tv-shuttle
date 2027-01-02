@@ -13,8 +13,8 @@ const (
 	replayGroupLimit = 512
 )
 
-// replayGroups belongs to one ReplayHandler. Only the random ID and request
-// ordinal are logged. Sessions can finish in a different order than admission.
+// replayGroups belongs to one ReplayHandler. Sessions can finish in a
+// different order than admission, so each caller gets a snapshot by value.
 // The lookup key avoids retaining the channel, interval or HTTP request.
 type replayGroups struct {
 	mu      sync.Mutex
@@ -27,6 +27,7 @@ type replayGroup struct {
 	id      string
 	seq     uint64
 	created time.Time
+	elapsed time.Duration
 }
 
 func (g *replayGroups) group(alias, seek string, now time.Time) replayGroup {
@@ -47,9 +48,12 @@ func (g *replayGroups) group(alias, seek string, now time.Time) replayGroup {
 	}
 	key := maphash.Comparable(g.seed, [2]string{alias, seek})
 	for i := range g.entries {
-		if g.entries[i].key == key {
-			g.entries[i].seq++
-			return g.entries[i]
+		entry := &g.entries[i]
+		if entry.key == key {
+			entry.seq++
+			// A timestamp sampled before the lock may arrive out of order.
+			entry.elapsed = max(entry.elapsed, now.Sub(entry.created))
+			return *entry
 		}
 	}
 	if len(g.entries) == replayGroupLimit {

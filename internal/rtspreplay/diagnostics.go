@@ -31,8 +31,7 @@ type operation struct {
 	timing stageTiming
 }
 
-// Only methods sent during the handshake have their own status. Keepalives
-// use a separate path and cannot overwrite the initial OPTIONS result.
+// Keepalives use a separate path and cannot overwrite the initial OPTIONS result.
 func (d *Diagnostics) beginControl(method base.Method) *operation {
 	var op *operation
 	switch method {
@@ -57,10 +56,14 @@ func (op *operation) finish(res *base.Response) {
 	if res == nil {
 		return
 	}
-	op.status = "invalid"
-	if res.StatusCode >= 100 && res.StatusCode <= 999 {
-		op.status = strconv.Itoa(int(res.StatusCode))
+	op.status = statusLabel(res.StatusCode)
+}
+
+func statusLabel(code base.StatusCode) string {
+	if code < 100 || code > 999 {
+		return "invalid"
 	}
+	return strconv.Itoa(int(code))
 }
 
 func (op operation) response() string {

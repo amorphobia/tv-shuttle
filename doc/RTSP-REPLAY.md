@@ -61,7 +61,7 @@ GET /replay/demo?playseek=20261219070100-20261219080000
 
 只提出 `MP2T/RTP/TCP`、`MP2T/TCP`、`RTP/AVP/TCP`。按协商通道接收裸 TS 或 RTP v2 PT 33，忽略 RTCP、其他通道和无效帧。每个媒体帧内须是完整的 188 字节 TS 包序列。开始输出后遇到断流会结束该次响应，不自动从头重播。相对 NPT 时长本身无法证明节目内容正确。
 
-原生入口对每次 HTTP 写入和刷新设置 10 秒期限。刷新成功后清除该期限，返回时给 HTTP 收尾单独设置期限。等待上游媒体的时间不会消耗下一次写入或发送 HTTP/1.1 分块结束标志的时间。
+原生入口对每次 HTTP 写入和刷新设置 10 秒期限。刷新成功后清除该期限。已开始写出的会话会在输出结束摘要、注销连接后，给 HTTP/1.1 分块结束标志重新设置 10 秒写入期限。同步日志仍可能延迟请求结束。
 
 ### 已知限制
 
@@ -81,16 +81,19 @@ GET /replay/demo?playseek=20261219070100-20261219080000
 | 成功开始输出，随后上游发出 TEARDOWN | `http=200 first_flush=ok stage=media reason=upstream_teardown first_ts_ms=43 media_bytes=2632` |
 | LIVE 缺片头 3 秒、片尾 7 秒，未发 SETUP | `http=502 stage=sdp reason=live_window_miss node=LIVE setup_status=na missing_head_s=3 missing_tail_s=7` |
 | 跟随一次重定向后等不到 OPTIONS 响应 | `http=504 stage=options reason=timeout redirects=1 options_ms=10001 options_status=none describe_ms=na` |
-| PLAY 成功，首包期限内没有有效 TS | `http=504 first_flush=na stage=first_media reason=first_media_timeout play_status=200 first_ts_ms=na media_bytes=0` |
+| PLAY 后收到无效载荷，等不到首个有效 TS | `http=504 first_flush=na stage=first_media reason=first_media_timeout play_status=200 invalid_before_first_ts=true first_ts_ms=na media_bytes=0` |
 | 首次刷新后上游停止提供有效媒体 | `http=200 first_flush=ok stage=media reason=media_idle_timeout first_ts_ms=2 media_bytes=1316` |
+| 建连成功，随后保活被拒绝 | `stage=keepalive reason=rtsp_status options_status=200 play_status=200 keepalive_status=454` |
 
 ### 如何读一条摘要
 
-- `id` 复用本次 GET 的随机连接 ID。`group` 将同一处理器中频道和请求时段相同的 GET 短期关联，`group_seq` 从 1 起按登记顺序计数。日志按结束顺序出现，重建先后顺序时请按组内序号排序。
+- `id` 复用本次 GET 的随机连接 ID。`group` 将同一处理器中频道和请求时段相同的 GET 短期关联，`group_seq` 从 1 起按登记顺序计数。`group_elapsed_ms` 是登记时距该组首个请求的毫秒数，首条为 0。并发登记时按序号保证非递减。日志按会话结束顺序出现，分析短时间内的重复请求时请按组内序号排序。
 - 分组 ID 随机生成，从首次登记起固定 30 秒，不续期。每个处理器最多保留 512 组，满时淘汰最早一组，下次登记时清理过期项。重启或重建处理器会换组。不同用户也可能同组，不能据此认定来自同一设备、同一次点击或同一播放器。分组不共享连接、媒体或播放进度。
 - `http` 是尝试写出的响应状态，未写出即取消时为 `na`。`duration_ms` 从进入回看处理器到收尾，涵盖所有跳转。`first_ts_ms` 从同一起点算到首个通过校验的 TS 载荷，包含调度和协商。`media_bytes` 统计收到的有效 TS 字节，排除 RTP 头、RTCP 及无效帧，含随后写出失败的载荷。`first_flush` 为 `ok`、`failed` 或 `na`（未尝试刷新）。
+- `invalid_before_first_ts` 只观察首个有效 TS 之前、SETUP 指定媒体通道上的载荷。`true` 表示见过未通过现有校验的帧，随后仍可能成功播放。`false` 表示未见此类帧，完全静默和只有其他通道数据时都会出现。未进入媒体等待阶段为 `na`。
 - `redirects` 只统计实际跟随的重定向次数，0 表示尚未离开入口。`node` 按最后尝试拨号的目标路径标为 `LIVE`、`FSWTVOD` 或 `other`。它不代表 Content-Base 或 PLAY 目标一定相同。尚未拨号时为 `na`。
 - `dial_ms`、`options_ms`、`describe_ms`、`setup_ms`、`play_ms` 仅记录最后一跳的各阶段耗时。对应的四个 `*_status` 记录收到的 RTSP 状态码。`na` 表示未执行或无可用测量，`none` 表示已尝试但未收到响应，`invalid` 表示状态码超出三位数范围。耗时 0 表示执行过且不足 1 毫秒。
+- `keepalive_status` 单独记录最近一次保活的响应码，即使用 OPTIONS 保活也不会覆盖建连状态。未尝试为 `na`，已尝试但尚未收到响应为 `none`，越界为 `invalid`。结合 `stage` 和 `reason` 判断是否因保活失败而结束。
 - `transport` 描述 SETUP 成功响应中返回的类型，可为 `mp2t_tcp`、`mp2t_rtp_tcp`、`rtp_avp_tcp`、`udp`、`other` 或 `none`（没有唯一的非空头）。未到此步为 `na`。即使上游返回 UDP，客户端仍只接受符合现有规则的 TCP 通道。请同时检查 `reason` 和 `play_status`。
 - `missing_head_s` 和 `missing_tail_s` 取已校验绝对时间窗在两端各自最大的缺口，不足一秒向上取整，每端最多计入所选节目时长。完整覆盖为 0，没有有效绝对时间窗为 `na`。摘要不含原始时段、地址、频道、令牌、RTSP Session、报文或底层错误文本。
 
@@ -107,7 +110,7 @@ GET /replay/demo?playseek=20261219070100-20261219080000
 
 ### Windows Server 2022 日志统计
 
-以下各行均可在 Windows PowerShell 5.1 中单独粘贴。先设置实际日志文件路径，查看最近 20 条，再将该文件中的回看摘要读入 `$rows`。统计针对本次读取的快照，文件更新后重新执行第三行。只分享筛选过并复核的摘要，其他模块的日志可能包含敏感信息。
+以下各行均可在 Windows PowerShell 5.1 中单独粘贴。先设置实际日志文件路径，查看最近 20 条，再将该文件中的回看摘要读入 `$rows`。统计针对本次读取的快照，文件更新后重新执行第三行。只分享筛选过并人工复核的摘要。其他日志（例如 PHP 访问记录）可能包含真实地址和查询参数。
 
 ```powershell
 $log = '.\tv-shuttle.log'
@@ -115,15 +118,17 @@ Select-String -LiteralPath $log -Encoding UTF8 -SimpleMatch ' event=rtsp_replay_
 $rows = @(Get-Content -LiteralPath $log -Encoding UTF8 | Where-Object { $_ -match '^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} event=rtsp_replay_end ' } | ForEach-Object { [pscustomobject](ConvertFrom-StringData -StringData (($_ -split ' ',3)[2].Replace(' ', "`n"))) })
 ```
 
-依次按阶段、原因、HTTP 状态及节点分类，统计 OPTIONS 超时所在跳数，查看 LIVE 缺口，对照 SETUP 与首刷结果，查看重复请求的先后顺序，最后统计首次刷新。各行互相独立，均使用上面的 `$rows`。
+依次按阶段、原因、HTTP 状态及节点分类，统计 OPTIONS 超时所在跳数，查看 LIVE 缺口，对照 SETUP 与首刷结果，查看重复请求的相对时间，再统计首次刷新、首包超时前的无效载荷和保活失败。各行互相独立，均使用上面的 `$rows`。
 
 ```powershell
 $rows | Group-Object stage,reason,http,node | Sort-Object Count -Descending | Format-Table Count,Name -AutoSize
 $rows | Where-Object { $_.stage -eq 'options' -and $_.reason -eq 'timeout' } | Group-Object redirects,node | Sort-Object Count -Descending | Format-Table Count,Name -AutoSize
 $rows | Where-Object { $_.reason -eq 'live_window_miss' } | Select-Object id,group,group_seq,missing_head_s,missing_tail_s | Format-Table -AutoSize
 $rows | Where-Object { $_.setup_status -ne 'na' } | Group-Object setup_status,transport,play_status,first_flush | Sort-Object Count -Descending | Format-Table Count,Name -AutoSize
-$rows | Group-Object group | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Group | Sort-Object { [uint64]$_.group_seq } } | Format-Table group,group_seq,node,stage,reason,first_flush,media_bytes -AutoSize
+$rows | Group-Object group | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Group | Sort-Object { [uint64]$_.group_seq } } | Format-Table group,group_seq,group_elapsed_ms,node,stage,reason -AutoSize
 $rows | Group-Object first_flush | Sort-Object Count -Descending | Format-Table Count,Name -AutoSize
+$rows | Where-Object { $_.reason -eq 'first_media_timeout' } | Group-Object invalid_before_first_ts,transport | Sort-Object Count -Descending | Format-Table Count,Name -AutoSize
+$rows | Where-Object { $_.stage -eq 'keepalive' } | Group-Object reason,keepalive_status | Sort-Object Count -Descending | Format-Table Count,Name -AutoSize
 ```
 
 ## 离线验收

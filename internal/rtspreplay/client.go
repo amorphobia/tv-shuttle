@@ -366,6 +366,7 @@ func (s *session) reply(ctx context.Context, req *base.Request) error {
 func (s *session) stream(ctx context.Context, channel int, write func([]byte) error, first time.Duration, method base.Method, interval time.Duration) error {
 	d := s.diag
 	d.stage = "first_media"
+	d.stats.invalidBeforeFirstTS = "false"
 	deadline := time.NewTimer(first)
 	defer deadline.Stop()
 	keepalive := time.NewTicker(interval)
@@ -390,6 +391,7 @@ func (s *session) stream(ctx context.Context, channel int, write func([]byte) er
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			d.stats.keepaliveStatus = "none"
 			if err := s.send(ctx, method, s.aggregate, nil); err != nil {
 				d.stage = "keepalive"
 				return err
@@ -416,6 +418,7 @@ func (s *session) stream(ctx context.Context, channel int, write func([]byte) er
 					d.reason = "unexpected_response"
 					return errors.New("unexpected RTSP response")
 				}
+				d.stats.keepaliveStatus = statusLabel(v.StatusCode)
 				if err := s.validate(method, v); err != nil {
 					d.stage = "keepalive"
 					return err
@@ -427,6 +430,9 @@ func (s *session) stream(ctx context.Context, channel int, write func([]byte) er
 				}
 				data := tsPayload(v.Payload)
 				if data == nil {
+					if !started {
+						d.stats.invalidBeforeFirstTS = "true"
+					}
 					continue
 				}
 				if !started {

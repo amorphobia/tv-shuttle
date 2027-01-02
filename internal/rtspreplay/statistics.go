@@ -1,6 +1,7 @@
 package rtspreplay
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"time"
@@ -12,10 +13,12 @@ import (
 // Keep investigation metrics separate from protocol decisions and retain
 // only the last attempted hop, including a hop that failed to connect.
 type hopStats struct {
-	redirects int
-	node      string
-	dial      stageTiming
-	gap       clockGap
+	redirects            int
+	node                 string
+	dial                 stageTiming
+	gap                  clockGap
+	invalidBeforeFirstTS string
+	keepaliveStatus      string
 }
 
 func (s *hopStats) begin(target *base.URL, redirects int) {
@@ -69,14 +72,11 @@ func (g *clockGap) observe(window *headers.RangeUTC, start, end time.Time) {
 
 func (d *Diagnostics) statistics() string {
 	s := &d.stats
-	node := s.node
-	if node == "" {
-		node = "na"
-	}
 	head, tail := "na", "na"
 	if s.gap.checked {
 		head, tail = strconv.FormatInt(s.gap.head, 10), strconv.FormatInt(s.gap.tail, 10)
 	}
-	return fmt.Sprintf("redirects=%d node=%s dial_ms=%s options_ms=%s describe_ms=%s setup_ms=%s play_ms=%s missing_head_s=%s missing_tail_s=%s",
-		s.redirects, node, s.dial.ms(), d.options.timing.ms(), d.describe.timing.ms(), d.setup.timing.ms(), d.play.timing.ms(), head, tail)
+	return fmt.Sprintf("redirects=%d node=%s dial_ms=%s options_ms=%s describe_ms=%s setup_ms=%s play_ms=%s missing_head_s=%s missing_tail_s=%s invalid_before_first_ts=%s keepalive_status=%s",
+		s.redirects, cmp.Or(s.node, "na"), s.dial.ms(), d.options.timing.ms(), d.describe.timing.ms(), d.setup.timing.ms(), d.play.timing.ms(),
+		head, tail, cmp.Or(s.invalidBeforeFirstTS, "na"), cmp.Or(s.keepaliveStatus, "na"))
 }
