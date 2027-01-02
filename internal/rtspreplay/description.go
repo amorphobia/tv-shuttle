@@ -18,8 +18,12 @@ type presentation struct {
 }
 
 var (
-	errLiveWindowMiss = errors.New("RTSP LIVE clock range does not cover requested programme")
-	errClockCoverage  = errors.New("RTSP clock range does not cover requested programme")
+	errLiveWindowMiss   = errors.New("RTSP LIVE clock range does not cover requested programme")
+	errClockCoverage    = errors.New("RTSP clock range does not cover requested programme")
+	errInvalidClock     = errors.New("invalid RTSP clock range")
+	errInvalidControl   = errors.New("invalid RTSP control URL")
+	errUntrustedControl = errors.New("RTSP control URL outside session origin")
+	errMissingTrack     = errors.New("missing MPEG-TS video track")
 )
 
 // Only the first recognized path segment identifies the route. In particular,
@@ -49,7 +53,7 @@ func parsePresentation(final *base.URL, res *base.Response, seek string) (*prese
 	root := final
 	if cb, ok := res.Header["Content-Base"]; ok {
 		if len(cb) != 1 || cb[0] == "" {
-			return nil, errors.New("invalid Content-Base")
+			return nil, errInvalidControl
 		}
 		root, err = resolveControl(final, cb[0])
 		if err != nil {
@@ -116,7 +120,7 @@ func parsePresentation(final *base.URL, res *base.Response, seek string) (*prese
 		}
 		return p, nil
 	}
-	return nil, errors.New("missing MPEG-TS video track")
+	return nil, errMissingTrack
 }
 
 // coveredClock returns the requested interval in UTC only for a clock range
@@ -128,12 +132,12 @@ func coveredClock(value, seek string) (*headers.RangeUTC, error) {
 	}
 	var r headers.Range
 	if err := r.Unmarshal(base.HeaderValue{"clock=" + strings.TrimSpace(bounds)}); err != nil {
-		return nil, errors.New("invalid RTSP clock range")
+		return nil, errInvalidClock
 	}
 	window, ok := r.Value.(*headers.RangeUTC)
 	start, end, err := parseSeek(seek)
 	if !ok || err != nil || (window.End != nil && !window.End.After(window.Start)) {
-		return nil, errors.New("invalid RTSP clock range")
+		return nil, errInvalidClock
 	}
 	if start.Before(window.Start) || (window.End != nil && end.After(*window.End)) {
 		return nil, errClockCoverage
@@ -149,7 +153,7 @@ func resolveControl(parent *base.URL, value string) (*base.URL, error) {
 	}
 	ref, err := url.Parse(value)
 	if err != nil || ref.Opaque != "" || ref.Fragment != "" || strings.ContainsAny(value, " \t") {
-		return nil, errors.New("invalid RTSP control URL")
+		return nil, errInvalidControl
 	}
 	root := url.URL(*parent)
 	if !ref.IsAbs() && ref.Host == "" && ref.Path != "" && !strings.HasPrefix(ref.EscapedPath(), "/") {
@@ -167,7 +171,7 @@ func resolveControl(parent *base.URL, value string) (*base.URL, error) {
 	}
 	target := (*base.URL)(root.ResolveReference(ref))
 	if !sameOrigin(parent, target) {
-		return nil, errors.New("RTSP control URL outside session origin")
+		return nil, errUntrustedControl
 	}
 	return target, nil
 }

@@ -68,6 +68,7 @@ log:
 
 ## 注意事项
 
+- **原生回看**可搜索 `event=rtsp_replay_end`。参见[回看诊断与 Windows 统计命令](RTSP-REPLAY.md#回看诊断)。对外反馈前请只提取需要的摘要，避免发送整份日志。
 - **`enabled: false` 会静默丢弃全部日志**（包括配置加载、错误提示），排障前先确认该项为 `true`。
 - **文件权限**：文件模式要求运行用户对目标目录有写权限；安卓 / Termux 等环境建议写到应用目录或家目录（如 `~/tv-shuttle/tv-shuttle.log`），避免 `/var/log` 不可写。
 - **`maxbackups` 与 `maxage` 同时生效**：任一条件命中即删除备份；`maxbackups: 0` 表示不按个数限制（仅受 `maxage` 约束），`maxage: 0` 表示不按天数清理（仅受 `maxbackups` 约束），两者都为 0 且不清理会持续占用磁盘。

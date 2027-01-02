@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/amorphobia/tv-shuttle/auth"
 	"github.com/amorphobia/tv-shuttle/logger"
@@ -26,7 +27,11 @@ func globalAuth(next http.HandlerFunc) http.HandlerFunc {
 		connID := clientIP + "_" + r.URL.Path
 		token := auth.ExtractToken(r, gt)
 		if !gt.ValidateToken(token, r.URL.Path, connID) {
-			logger.LogPrintf("[auth] 拒绝未授权访问 %s %s ip=%s", r.Method, r.URL.Path, clientIP)
+			if strings.HasPrefix(r.URL.Path, "/replay/") {
+				logger.LogPrintf("[auth] 拒绝未授权回看")
+			} else {
+				logger.LogPrintf("[auth] 拒绝未授权访问 %s %s ip=%s", r.Method, r.URL.Path, clientIP)
+			}
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte("Forbidden"))

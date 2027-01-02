@@ -289,6 +289,7 @@ func (tm *TokenManager) ValidateToken(token, urlPath, connID string) bool {
 
 	now := time.Now()
 	// logger.LogPrintf("当前时间: %s", now.Format("2006-01-02 15:04:05"))
+	replay := strings.HasPrefix(urlPath, "/replay/")
 
 	// ---------------------------
 	// session 是否过期检查
@@ -357,7 +358,9 @@ func (tm *TokenManager) ValidateToken(token, urlPath, connID string) bool {
 
 				expired := !checkSession(sess)
 				// 从monitor获取实际的最后活跃时间用于日志输出
-				if logger.IsEnabled() {
+				// A shared token can retain a replay path and client IP on the next request.
+				if logger.IsEnabled() && !replay &&
+					!strings.HasPrefix(sess.OriginalURL, "/replay/") && !strings.HasPrefix(sess.URL, "/replay/") {
 					lastActiveAt := sess.LastActiveAt
 					if lastActiveAt.IsZero() {
 						lastActiveAt = sess.FirstAccessAt
@@ -392,6 +395,12 @@ func (tm *TokenManager) ValidateToken(token, urlPath, connID string) bool {
 	// ---------------------------
 	// 如果记录为动态token或未记录类型，尝试验证动态 token
 	// ---------------------------
+	// Replay denials are logged once, without request details, by globalAuth.
+	logFailure := func(format string, args ...any) {
+		if !replay {
+			logger.LogPrintf(format, args...)
+		}
+	}
 	if (!typeRecorded || tokenType == "dynamic") && tm.DynamicConfig != nil {
 		// logger.LogPrintf("尝试验证动态token")
 		// 记录token参数用于调试
@@ -437,19 +446,19 @@ func (tm *TokenManager) ValidateToken(token, urlPath, connID string) bool {
 								// logger.LogPrintf("动态token验证成功: %s, url: %s, expired: %v", token, urlPath, expired)
 								return !expired
 							} else {
-								logger.LogPrintf("动态token已过期: 时间戳 %s, TTL %s", time.Unix(tsUnix, 0).Format("2006-01-02 15:04:05"), tm.DynamicConfig.TTL)
+								logFailure("动态token已过期: 时间戳 %s, TTL %s", time.Unix(tsUnix, 0).Format("2006-01-02 15:04:05"), tm.DynamicConfig.TTL)
 							}
 						} else {
-							logger.LogPrintf("动态token时间戳解析失败")
+							logFailure("动态token时间戳解析失败")
 						}
 					} else {
-						logger.LogPrintf("动态token salt不匹配")
+						logFailure("动态token salt不匹配")
 					}
 				} else {
-					logger.LogPrintf("动态token格式错误")
+					logFailure("动态token格式错误")
 				}
 			} else {
-				logger.LogPrintf("动态token解密结果为空")
+				logFailure("动态token解密结果为空")
 			}
 		}
 	}
@@ -457,7 +466,7 @@ func (tm *TokenManager) ValidateToken(token, urlPath, connID string) bool {
 	// ---------------------------
 	// token 验证失败
 	// ---------------------------
-	logger.LogPrintf("Token验证失败: url: %s, connID: %s", urlPath, connID)
+	logFailure("Token验证失败: url: %s, connID: %s", urlPath, connID)
 	return false
 }
 

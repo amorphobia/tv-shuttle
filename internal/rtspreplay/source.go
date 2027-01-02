@@ -14,8 +14,9 @@ import (
 )
 
 var (
-	shanghai = time.FixedZone("UTC+8", 8*60*60)
-	errSeek  = errors.New("invalid playseek")
+	shanghai          = time.FixedZone("UTC+8", 8*60*60)
+	errSeek           = errors.New("invalid playseek")
+	errRedirectDenied = errors.New("RTSP redirect outside allowed hosts")
 )
 
 func parseSeek(seek string) (time.Time, time.Time, error) {
@@ -127,5 +128,5 @@ func (c Client) redirect(entry, current *base.URL, location string) (*base.URL, 
 			return next, nil
 		}
 	}
-	return nil, errors.New("RTSP redirect outside allowed hosts")
+	return nil, errRedirectDenied
 }

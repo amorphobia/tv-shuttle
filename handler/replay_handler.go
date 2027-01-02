@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,7 +67,8 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 
 		rc := http.NewResponseController(w)
 		started := false
-		err = client.Play(r.Context(), source, seek, func(data []byte) error {
+		firstFlush := "na"
+		diag, err := client.PlayWithDiagnostics(r.Context(), source, seek, func(data []byte) error {
 			if !started {
 				w.Header().Set("Content-Type", "video/mp2t")
 				started = true
@@ -80,7 +82,14 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 			if n != len(data) {
 				return io.ErrShortWrite
 			}
-			if err := rc.Flush(); err != nil {
+			err = rc.Flush()
+			if firstFlush == "na" {
+				firstFlush = "ok"
+				if err != nil {
+					firstFlush = "failed"
+				}
+			}
+			if err != nil {
 				return err
 			}
 			_ = rc.SetWriteDeadline(time.Time{})
@@ -90,7 +99,15 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 			}
 			return nil
 		})
+		// Log once, including cancellation before any HTTP response. The status
+		// describes what we attempted, not what reached the player.
+		httpStatus := "na"
+		defer func() {
+			logger.LogPrintf("event=rtsp_replay_end id=%s http=%s first_flush=%s %s",
+				id, httpStatus, firstFlush, diag)
+		}()
 		if started {
+			httpStatus = "200"
 			// net/http writes the terminating chunk after this handler returns.
 			_ = rc.SetWriteDeadline(time.Now().Add(replayWriteTimeout))
 			return
@@ -103,7 +120,7 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 		if errors.Is(err, context.DeadlineExceeded) {
 			status = http.StatusGatewayTimeout
 		}
-		logger.LogPrintf("RTSP replay %s: %v", alias, err)
+		httpStatus = strconv.Itoa(status)
 		http.Error(w, http.StatusText(status), status)
 	}
 }
