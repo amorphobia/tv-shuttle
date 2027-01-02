@@ -66,10 +66,16 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 			IP: monitor.GetClientIP(r), URL: r.URL.Path, UserAgent: r.UserAgent(),
 			ConnectionType: "RTSP", ConnectedAt: active, LastActive: active,
 		})
-		defer monitor.ActiveClients.Unregister(id, "RTSP")
-
 		rc := http.NewResponseController(w)
 		started := false
+		defer func() {
+			monitor.ActiveClients.Unregister(id, "RTSP")
+			// net/http sends the terminating chunk after return. Give it
+			// a fresh deadline after synchronous logging and cleanup.
+			if started {
+				_ = rc.SetWriteDeadline(time.Now().Add(replayWriteTimeout))
+			}
+		}()
 		firstFlush := "na"
 		diag, err := client.PlayWithDiagnostics(r.Context(), source, seek, func(data []byte) error {
 			stats.received(len(data))
@@ -112,8 +118,6 @@ func ReplayHandler(cfg config.RTSPReplayConfig) http.HandlerFunc {
 		}()
 		if started {
 			httpStatus = "200"
-			// net/http writes the terminating chunk after this handler returns.
-			_ = rc.SetWriteDeadline(time.Now().Add(replayWriteTimeout))
 			return
 		}
 		if r.Context().Err() != nil {
